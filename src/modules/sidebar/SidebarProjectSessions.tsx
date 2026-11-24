@@ -7,11 +7,14 @@ import { cn } from '@/shared/utils';
 import type { LLMProvider, Project, ProjectSession, SessionWithProvider, SidebarSessionSelection } from '@/shared/types';
 import SidebarSessionItem from '@/modules/sidebar/SidebarSessionItem';
 import { useCompactSidebar } from '@/modules/sidebar/hooks/useCompactSidebar';
+import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
 import { groupSessionThreads } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 
 type SidebarProjectSessionsProps = {
   project: Project;
   isExpanded: boolean;
+  /** Adds this project's pins that are not on a loaded page; the Running tab passes only running sessions and leaves them out. */
+  includeOffPagePins?: boolean;
   sessions: SessionWithProvider[];
   selectedSession: ProjectSession | null;
   initialSessionsLoaded: boolean;
@@ -34,7 +37,6 @@ type SidebarProjectSessionsProps = {
   onDeleteSession: (sessionId: string, sessionTitle: string) => void;
   onForkSession?: (session: SessionWithProvider) => void;
   onMarkSessionUnread?: (sessionId: string) => void;
-  onSetSessionStarred?: (sessionId: string, isStarred: boolean) => void;
   /** Archives the session at once, stopping every CLI process attached to it. Bound to a middle-click on the row. */
   onArchiveSessionNow: (sessionId: string) => void;
   onLoadMoreSessions: (projectId: string) => void;
@@ -83,6 +85,7 @@ function SessionListSkeleton() {
 export default function SidebarProjectSessions({
   project,
   isExpanded,
+  includeOffPagePins = true,
   sessions,
   selectedSession,
   initialSessionsLoaded,
@@ -104,7 +107,6 @@ export default function SidebarProjectSessions({
   onDeleteSession,
   onForkSession,
   onMarkSessionUnread,
-  onSetSessionStarred,
   onArchiveSessionNow,
   onLoadMoreSessions,
   onNewSession,
@@ -118,9 +120,37 @@ export default function SidebarProjectSessions({
   t,
 }: SidebarProjectSessionsProps) {
   const isCompact = useCompactSidebar();
+  const pins = useSessionPins();
+  const pinnedIds = pins?.pinnedIds;
+  const pinnedSessions = pins?.sessions;
   // `sessions` is a cached array per project, so this regroups only when the
-  // project's sessions actually change.
-  const sessionGroups = useMemo(() => groupSessionThreads(sessions), [sessions]);
+  // project's sessions or the pins actually change.
+  const sessionGroups = useMemo(() => {
+    const loadedIds = new Set(sessions.map((session) => session.id));
+    // Pins beyond the loaded page join the list without changing page offsets. A pinned thread brings its parent along,
+    // so it folds under it as it would on a loaded page.
+    const offPageSessions: SessionWithProvider[] = [];
+    const addOffPage = (session: SessionWithProvider) => {
+      if (loadedIds.has(session.id)) return;
+      loadedIds.add(session.id);
+      offPageSessions.push(session);
+    };
+    for (const pin of includeOffPagePins ? pinnedSessions ?? [] : []) {
+      if (pin.projectId !== project.projectId) continue;
+      if (pin.threadParent) {
+        const parent = pin.threadParent;
+        addOffPage({
+          id: parent.sessionId, summary: parent.sessionTitle, __provider: parent.provider,
+          __projectId: project.projectId, lastActivity: parent.lastActivity ?? undefined, parentSessionId: null,
+        });
+      }
+      addOffPage({
+        id: pin.sessionId, summary: pin.sessionTitle, __provider: pin.provider,
+        __projectId: project.projectId, lastActivity: pin.lastActivity ?? undefined, parentSessionId: pin.parentSessionId,
+      });
+    }
+    return groupSessionThreads(offPageSessions.length > 0 ? [...sessions, ...offPageSessions] : sessions, pinnedIds);
+  }, [sessions, project.projectId, includeOffPagePins, pinnedSessions, pinnedIds]);
   const selectedSessionId = selectedSession?.id ?? null;
   const selectedThreadParentId = useMemo(
     () =>
@@ -199,7 +229,6 @@ export default function SidebarProjectSessions({
       onDeleteSession={onDeleteSession}
       onForkSession={onForkSession}
       onMarkSessionUnread={onMarkSessionUnread}
-      onSetSessionStarred={onSetSessionStarred}
       onArchiveSessionNow={onArchiveSessionNow}
       isSelecting={isSelecting}
       isChecked={checkedSessionIds.has(session.id)}

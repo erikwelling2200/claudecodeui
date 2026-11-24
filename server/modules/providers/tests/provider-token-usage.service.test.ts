@@ -28,7 +28,6 @@ function createSessionRow(overrides: Record<string, unknown> = {}) {
       remote_control: 0,
       no_context: 0,
       cache_keepalive_until: null,
-      isStarred: 0,
     isArchived: 0,
     created_at: '2026-01-01T00:00:00.000Z',
     updated_at: '2026-01-01T00:00:00.000Z',

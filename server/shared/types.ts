@@ -305,14 +305,39 @@ export type SessionUpsertedEvent = {
     lastActivity: string;
     /** The session this one is a thread of; null for a top-level chat. */
     parentSessionId: string | null;
-    /** The user starred this chat, which sorts it above the rest of its project. */
-    isStarred: boolean;
     /** The chat's prompt cache is kept warm; live changes arrive as `cache_keepalive` events. */
     cacheKeepalive: boolean;
   };
   project: SessionUpsertedProject | null;
   timestamp: string;
 };
+
+//----------------- SESSION PINS ------------
+
+/**
+ * A visible pinned session joined to its owning project by the Database module.
+ * Providers converts it to a sidebar summary without reading transcripts or
+ * depending on project pagination. IDs are stable app IDs. The database returns
+ * these records most recent activity first. Nullable project fields support
+ * sessions whose project was removed. The `parent_*` fields describe the chat a
+ * pinned thread belongs to, and are null unless that chat is active in the same project.
+ */
+export type SessionPinRecord = {
+  session_id: string;
+  /** The session this one is a thread of; null for a top-level chat. */
+  parent_session_id: string | null;
+  provider: LLMProvider;
+  project_id: string | null;
+  project_path: string | null;
+  custom_project_name: string | null;
+  custom_name: string | null;
+  last_activity: string | null;
+  parent_provider: LLMProvider | null;
+  parent_custom_name: string | null;
+  parent_last_activity: string | null;
+};
+
+// ---------------------------
 
 /**
  * Provider-neutral message envelope used in REST responses and realtime channels.

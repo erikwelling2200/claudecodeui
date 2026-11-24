@@ -25,8 +25,6 @@ type SessionRow = {
   no_context: number;
   /** Until when the chat's prompt cache is kept warm, as an ISO time; NULL while that is off. */
   cache_keepalive_until: string | null;
-  /** 1 for a chat the user starred. */
-  isStarred: number;
   isArchived: number;
   created_at: string;
   updated_at: string;
@@ -37,8 +35,20 @@ type RecentSessionsPage = {
   total: number;
 };
 
+// The caller's transaction replaces a duplicate row; move its pins onto the canonical
+// target once that exists, collapsing per-user duplicates.
+function preservePinsOnReplacement(sourceId: string, targetId: string, replace: () => void): void {
+  const db = getConnection();
+  const pins = sourceId === targetId ? [] : db.prepare(
+    'SELECT pin_id, user_id FROM session_pins WHERE session_id = ?'
+  ).all(sourceId) as Array<{ pin_id: number; user_id: number }>;
+  replace();
+  const restore = db.prepare('INSERT OR IGNORE INTO session_pins (pin_id, user_id, session_id) VALUES (?, ?, ?)');
+  for (const pin of pins) restore.run(pin.pin_id, pin.user_id, targetId);
+}
+
 const SESSION_ROW_COLUMNS =
-  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, model, effort, permission_mode, forked_from_session_id, parent_session_id, remote_control, no_context, cache_keepalive_until, isStarred, isArchived, created_at, updated_at';
+  'session_id, provider, provider_session_id, project_path, jsonl_path, custom_name, model, effort, permission_mode, forked_from_session_id, parent_session_id, remote_control, no_context, cache_keepalive_until, isArchived, created_at, updated_at';
 
 const SQLITE_UTC_TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 
@@ -236,7 +246,7 @@ export const sessionsDb = {
     // The watcher may already have created a row for the new transcript. Its
     // id is the provider-native one, which is what this row claims, so replace
     // it rather than leaving two sidebar entries for one conversation.
-    db.transaction(() => {
+    db.transaction(() => preservePinsOnReplacement(input.providerSessionId, input.sessionId, () => {
       db.prepare('DELETE FROM sessions WHERE session_id = ? AND session_id <> ?')
         .run(input.providerSessionId, input.sessionId);
       db.prepare(
@@ -254,7 +264,7 @@ export const sessionsDb = {
         input.forkedFromSessionId,
         input.noContext ? 1 : 0,
       );
-    })();
+    }))();
 
     return input.sessionId;
   },
@@ -282,15 +292,17 @@ export const sessionsDb = {
         .get(providerSessionId, providerSessionId, sessionId) as SessionRow | undefined;
 
       if (duplicate) {
-        db.prepare('DELETE FROM sessions WHERE session_id = ?').run(duplicate.session_id);
-        db.prepare(
-          `UPDATE sessions SET
-             provider_session_id = ?,
-             jsonl_path = COALESCE(jsonl_path, ?),
-             custom_name = COALESCE(custom_name, ?),
-             updated_at = CURRENT_TIMESTAMP
-           WHERE session_id = ?`
-        ).run(providerSessionId, duplicate.jsonl_path, duplicate.custom_name, sessionId);
+        preservePinsOnReplacement(duplicate.session_id, sessionId, () => {
+          db.prepare('DELETE FROM sessions WHERE session_id = ?').run(duplicate.session_id);
+          db.prepare(
+            `UPDATE sessions SET
+               provider_session_id = ?,
+               jsonl_path = COALESCE(jsonl_path, ?),
+               custom_name = COALESCE(custom_name, ?),
+               updated_at = CURRENT_TIMESTAMP
+             WHERE session_id = ?`
+          ).run(providerSessionId, duplicate.jsonl_path, duplicate.custom_name, sessionId);
+        });
         return;
       }
 
@@ -324,7 +336,7 @@ export const sessionsDb = {
   ): void {
     const db = getConnection();
 
-    db.transaction(() => {
+    db.transaction(() => preservePinsOnReplacement(input.providerSessionId, sessionId, () => {
       db.prepare('DELETE FROM sessions WHERE session_id = ? AND session_id <> ?')
         .run(input.providerSessionId, sessionId);
       db.prepare(
@@ -334,7 +346,7 @@ export const sessionsDb = {
            updated_at = CURRENT_TIMESTAMP
          WHERE session_id = ?`
       ).run(input.providerSessionId, input.jsonlPath, sessionId);
-    })();
+    }))();
   },
 
   /**
@@ -492,15 +504,6 @@ export const sessionsDb = {
        FROM sessions
        WHERE cache_keepalive_until IS NOT NULL`
     ).all() as Array<{ session_id: string; provider: string; cache_keepalive_until: string }>;
-  },
-
-  setSessionIsStarred(sessionId: string, isStarred: boolean): void {
-    const db = getConnection();
-    db.prepare(
-      `UPDATE sessions
-       SET isStarred = ?
-       WHERE session_id = ?`
-    ).run(isStarred ? 1 : 0, sessionId);
   },
 
   updateSessionCustomName(sessionId: string, customName: string): void {
@@ -691,10 +694,10 @@ export const sessionsDb = {
   },
 
   /**
-   * One page of a project's sessions: starred chats first, then most recent
-   * activity first. A thread takes its loaded parent's star, and a parent counts
-   * its threads' activity as its own and sorts before them on a tie, so it is
-   * never on a later page than its threads and the sidebar can fold them under it.
+   * One page of a project's sessions, most recent activity first. A parent
+   * counts its threads' activity as its own and sorts before them on a tie, so
+   * it is never on a later page than its threads and the sidebar can fold
+   * them under it.
    */
   getSessionsByProjectPathPage(projectPath: string, limit: number, offset: number): SessionRow[] {
     const db = getConnection();
@@ -705,12 +708,7 @@ export const sessionsDb = {
          FROM sessions s
          WHERE project_path = ?
            AND isArchived = 0
-         ORDER BY COALESCE((
-             SELECT p.isStarred
-             FROM sessions p
-             WHERE p.session_id = s.parent_session_id AND p.isArchived = 0 AND p.project_path = s.project_path
-           ), s.isStarred) DESC,
-           MAX(
+         ORDER BY MAX(
              datetime(COALESCE(updated_at, created_at)),
              COALESCE((
                SELECT MAX(datetime(COALESCE(c.updated_at, c.created_at)))

@@ -1,4 +1,4 @@
-import { Database } from 'better-sqlite3';
+import type { Database } from 'better-sqlite3';
 
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
@@ -15,6 +15,7 @@ import {
   SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL,
   SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL,
   SESSIONS_TABLE_SCHEMA_SQL,
+  SESSION_PINS_TABLE_SCHEMA_SQL,
   USER_PREFERENCES_TABLE_SCHEMA_SQL,
   USER_NOTIFICATION_PREFERENCES_TABLE_SCHEMA_SQL,
   VAPID_KEYS_TABLE_SCHEMA_SQL,
@@ -474,10 +475,27 @@ const addCacheKeepaliveColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'cache_keepalive_until', 'TEXT');
 };
 
-/** Adds the `isStarred` column that pins a chat to the top of its project. */
-const addSessionIsStarredColumn = (db: Database): void => {
+/**
+ * Moves the stars of the chats that had a `sessions.isStarred` column into `session_pins`, as a pin for
+ * every user, and drops the column. Runs only while the column exists.
+ */
+const migrateSessionStarsToPins = (db: Database): void => {
   const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
-  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'isStarred', 'INTEGER NOT NULL DEFAULT 0');
+  if (!columnNames.includes('isStarred')) {
+    return;
+  }
+
+  console.log('Running migration: Moving starred sessions into session_pins');
+  db.transaction(() => {
+    db.exec(`
+      INSERT OR IGNORE INTO session_pins (user_id, session_id)
+      SELECT users.id, sessions.session_id
+      FROM sessions CROSS JOIN users
+      WHERE sessions.isStarred = 1
+      ORDER BY users.id, sessions.session_id
+    `);
+    db.exec('ALTER TABLE sessions DROP COLUMN isStarred');
+  })();
 };
 
 /**
@@ -682,8 +700,10 @@ export const runMigrations = (db: Database) => {
     addRemoteControlColumn(db);
     addNoContextColumn(db);
     addCacheKeepaliveColumn(db);
-    addSessionIsStarredColumn(db);
     addSessionPermissionModeColumn(db);
+    // Create after legacy session-table repairs so the foreign key names the canonical app id.
+    db.exec(SESSION_PINS_TABLE_SCHEMA_SQL);
+    migrateSessionStarsToPins(db);
     ensureProjectsForSessionPaths(db);
     mergeProjectsWithSameNormalizedPath(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);

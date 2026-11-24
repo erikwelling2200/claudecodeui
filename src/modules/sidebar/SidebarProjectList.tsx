@@ -8,6 +8,7 @@ import SidebarProjectsState from '@/modules/sidebar/SidebarProjectsState';
 
 /** Rendered by SidebarContent to list the filtered projects, delegating each row to SidebarProjectItem. */
 export default function SidebarProjectList({
+  includeOffPagePins = true,
   projects,
   filteredProjects,
   selectedProject,
@@ -45,7 +46,6 @@ export default function SidebarProjectList({
   onDeleteSession,
   onForkSession,
   onMarkSessionUnread,
-  onSetSessionStarred,
   onArchiveSessionNow,
   onNewSession,
   onStartEditingSession,
@@ -113,6 +113,7 @@ export default function SidebarProjectList({
                 isHidden={isProjectHidden(project.projectId)}
                 isEditing={renamingProject !== null}
                 renameDraft={renamingProject?.draft ?? ''}
+                includeOffPagePins={includeOffPagePins}
                 sessions={getProjectSessions(project)}
                 initialSessionsLoaded={initialSessionsLoaded.has(project.projectId)}
                 isLoadingMoreSessions={loadingMoreProjects.has(project.projectId)}
@@ -135,7 +136,6 @@ export default function SidebarProjectList({
                 onDeleteSession={onDeleteSession}
                 onForkSession={onForkSession}
                 onMarkSessionUnread={onMarkSessionUnread}
-                onSetSessionStarred={onSetSessionStarred}
                 onArchiveSessionNow={onArchiveSessionNow}
                 onLoadMoreSessions={onLoadMoreSessions}
                 activeSessions={activeSessions}

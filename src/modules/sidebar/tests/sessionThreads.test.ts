@@ -53,16 +53,35 @@ test('a parent sorts by its own or its newest thread activity, whichever is late
   );
 });
 
-test('starred rows come first, each part newest first', () => {
-  assert.deepEqual(
-    shape([
-      makeSession('new', '2026-10-29T12:00:00.000Z'),
-      { ...makeSession('starred-old', '2026-10-29T08:00:00.000Z'), isStarred: true },
-      { ...makeSession('starred-new', '2026-10-29T10:00:00.000Z'), isStarred: true },
-      makeSession('old', '2026-10-29T09:00:00.000Z'),
-    ]).map(([id]) => id),
-    ['starred-new', 'starred-old', 'new', 'old'],
-  );
+test('pinned rows come first, each part newest first, whatever order the pins are in', () => {
+  const sessions = [
+    makeSession('new', '2026-10-29T12:00:00.000Z'),
+    makeSession('pinned-old', '2026-10-29T08:00:00.000Z'),
+    makeSession('pinned-new', '2026-10-29T10:00:00.000Z'),
+    makeSession('old', '2026-10-29T09:00:00.000Z'),
+  ];
+  for (const pins of [['pinned-old', 'pinned-new'], ['pinned-new', 'pinned-old']]) {
+    assert.deepEqual(
+      groupSessionThreads(sessions, new Set(pins)).map(({ session }) => session.id),
+      ['pinned-new', 'pinned-old', 'new', 'old'],
+    );
+  }
+});
+
+test('a pinned parent lifts its threads, and a pinned thread lifts its parent and stays under it', () => {
+  const sessions = [
+    makeSession('newest', '2026-10-29T13:00:00.000Z'),
+    makeSession('parent', '2026-10-29T08:00:00.000Z'),
+    makeSession('thread', '2026-10-29T09:00:00.000Z', 'parent'),
+    makeSession('sibling', '2026-10-29T07:00:00.000Z', 'parent'),
+  ];
+  const shapeWith = (pins: string[]) => groupSessionThreads(sessions, new Set(pins)).map(({ session, threads }) => (
+    [session.id, threads.map((thread) => thread.id)]
+  ));
+  assert.deepEqual(shapeWith([]), [['newest', []], ['parent', ['thread', 'sibling']]]);
+  for (const pins of [['parent'], ['thread'], ['sibling'], ['parent', 'sibling']]) {
+    assert.deepEqual(shapeWith(pins), [['parent', ['thread', 'sibling']], ['newest', []]], pins.join());
+  }
 });
 
 test('threads are ordered newest activity first', () => {
