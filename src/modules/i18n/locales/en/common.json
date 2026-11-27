@@ -441,7 +441,10 @@
     "sidebar": {
       "title": "Worktrees",
       "release": "Release",
-      "freeAt": "Free at {{time}}"
+      "freeAt": "Free at {{time}}",
+      "resize": "Resize side panel",
+      "close": "Close side panel",
+      "open": "Open side panel"
     },
     "groups": {
       "title": "Lockstep groups",
