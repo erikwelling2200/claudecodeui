@@ -710,6 +710,15 @@ export type ProviderRuntimePermissionGateway = {
  * Keeping these lookups outside concrete SDK/CLI adapters prevents the
  * adapters from importing services that resolve back through providerRegistry.
  */
+/** Token counts of a cache-warming ping, from the API's usage report for that one request. */
+export type CacheWarmResult = {
+  /** Tokens served from the prompt cache: the conversation the ping kept warm. */
+  cacheReadTokens: number;
+  /** Tokens written to the cache; close to the whole conversation when the cache had already expired. */
+  cacheWriteTokens: number;
+  inputTokens: number;
+};
+
 export type ProviderRuntimeContext = {
   resolveProviderSessionId(sessionId: string | null | undefined): string | null;
   resolveResumeModel(
@@ -1880,7 +1889,10 @@ export type FileTreeServices = {
    * project's folders are read through (see `SessionFolder`). Without it the
    * folders are the main checkouts.
    */
-  readTextFile(projectId: string, filePath: string, sessionId?: string): Promise<{ content: string; path: string }>;
+  /** `modifiedAt` is the file's mtime in milliseconds, taken before the read, for comparing with `statFile`. */
+  readTextFile(projectId: string, filePath: string, sessionId?: string): Promise<{ content: string; path: string; modifiedAt: number }>;
+  /** The mtime (milliseconds) and size of a file resolved like `readTextFile`; the editor polls it to notice outside changes. */
+  statFile(projectId: string, filePath: string, sessionId?: string): Promise<{ path: string; modifiedAt: number; size: number }>;
   openFile(projectId: string, filePath: string, sessionId?: string): Promise<{ contentType: string; stream: Readable }>;
   /** The full path a possibly relative reference names, resolved the way `readTextFile` resolves it. */
   resolveFilePath(projectId: string, filePath: string, sessionId?: string): Promise<{ path: string; exists: boolean }>;
