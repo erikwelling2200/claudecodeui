@@ -1,11 +1,18 @@
+import { CACHE_TTL_MS, cacheExpiresAt } from '@/modules/cache-keepalive/index.js';
 import { scheduledMessagesDb, sessionsDb } from '@/modules/database/index.js';
-import type { ScheduledMessageRow } from '@/modules/database/index.js';
-import { WS_OPEN_STATE, connectedClients } from '@/modules/websocket/index.js';
+import type { ScheduledMessageRow, ScheduledMessageTrigger } from '@/modules/database/index.js';
+import { readUsageLimits } from '@/modules/usage/index.js';
+import { WS_OPEN_STATE, chatRunRegistry, connectedClients } from '@/modules/websocket/index.js';
 import { AppError } from '@/shared/utils.js';
 
 /** How far ahead a message may be scheduled. Beyond this it is almost certainly a mistake. */
 const MAX_SCHEDULE_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
 const MAX_CONTENT_LENGTH = 100_000;
+/** A cache-expiry message goes this long before the cache runs out, so its turn still reads it. */
+export const CACHE_EXPIRY_LEAD_MS = 2 * 60_000;
+/** A usage-reset message waits this long past the reported reset, so it lands in the new window. */
+const USAGE_RESET_GRACE_MS = 60_000;
+const TRIGGERS: ScheduledMessageTrigger[] = ['time', 'cache_expiry', 'usage_reset'];
 
 export type ScheduledMessage = {
   id: string;
@@ -13,6 +20,7 @@ export type ScheduledMessage = {
   content: string;
   options: Record<string, unknown>;
   scheduledFor: string;
+  trigger: ScheduledMessageTrigger;
   status: ScheduledMessageRow['status'];
   failureReason: string | null;
   createdAt: string;
@@ -74,10 +82,59 @@ export function toScheduledMessage(row: ScheduledMessageRow): ScheduledMessage {
     content: row.content,
     options: readOptions(row.options),
     scheduledFor: row.scheduled_for,
+    trigger: row.trigger_kind,
     status: row.status,
     failureReason: row.failure_reason,
     createdAt: row.created_at,
   };
+}
+
+/**
+ * When a cache-expiry message goes: two minutes before the chat's cache runs out. A turn still running counts as
+ * touching the cache now; the dispatcher moves the message again once that turn settles.
+ */
+export function cacheExpirySendTime(sessionId: string, now = Date.now()): Date | null {
+  const expiresAt = chatRunRegistry.isProcessing(sessionId) ? now + CACHE_TTL_MS : cacheExpiresAt(sessionId);
+  if (expiresAt === null || expiresAt - CACHE_EXPIRY_LEAD_MS <= now) return null;
+  return new Date(expiresAt - CACHE_EXPIRY_LEAD_MS);
+}
+
+/** When a usage-reset message goes: just after the plan's current session window resets. */
+export function usageResetSendTime(now = Date.now()): Date | null {
+  const resetsAt = readUsageLimits().find((limit) => limit.kind === 'session')?.resetsAt ?? 0;
+  return resetsAt > now ? new Date(resetsAt + USAGE_RESET_GRACE_MS) : null;
+}
+
+function resolveSendTime(sessionId: string, trigger: ScheduledMessageTrigger, scheduledFor: string | undefined): Date {
+  if (trigger === 'cache_expiry') {
+    const at = cacheExpirySendTime(sessionId);
+    if (!at) {
+      throw new AppError('This chat has no cache that expires more than two minutes from now.', {
+        code: 'NO_CACHE_EXPIRY',
+        statusCode: 409,
+      });
+    }
+    return at;
+  }
+  if (trigger === 'usage_reset') {
+    const at = usageResetSendTime();
+    if (!at) {
+      throw new AppError('No upcoming session usage reset is known.', {
+        code: 'NO_USAGE_RESET',
+        statusCode: 409,
+      });
+    }
+    return at;
+  }
+
+  const at = new Date(scheduledFor ?? '');
+  if (Number.isNaN(at.getTime())) {
+    throw new AppError('scheduledFor must be an ISO timestamp.', {
+      code: 'INVALID_SCHEDULE_TIME',
+      statusCode: 400,
+    });
+  }
+  return at;
 }
 
 export const scheduledMessagesService = {
@@ -86,14 +143,16 @@ export const scheduledMessagesService = {
    *
    * The time is taken as an absolute instant, so the schedule does not move if
    * the user changes time zone — or schedules from a phone and is on a laptop
-   * when it fires.
+   * when it fires. A `trigger` other than `time` ignores `scheduledFor` and
+   * works the time out on the server.
    */
   schedule(input: {
     userId: number;
     sessionId: string;
     content: string;
     options?: unknown;
-    scheduledFor: string;
+    scheduledFor?: string;
+    trigger?: string;
   }): ScheduledMessage {
     const content = input.content.trim();
     if (!content) {
@@ -109,24 +168,26 @@ export const scheduledMessagesService = {
       });
     }
 
-    const scheduledFor = new Date(input.scheduledFor);
-    if (Number.isNaN(scheduledFor.getTime())) {
-      throw new AppError('scheduledFor must be an ISO timestamp.', {
-        code: 'INVALID_SCHEDULE_TIME',
-        statusCode: 400,
-      });
-    }
-    if (scheduledFor.getTime() - Date.now() > MAX_SCHEDULE_AHEAD_MS) {
-      throw new AppError('That is too far in the future to schedule.', {
-        code: 'SCHEDULE_TOO_FAR_AHEAD',
-        statusCode: 400,
-      });
-    }
-
     if (!sessionsDb.getSessionById(input.sessionId)) {
       throw new AppError(`Session "${input.sessionId}" was not found.`, {
         code: 'SESSION_NOT_FOUND',
         statusCode: 404,
+      });
+    }
+
+    const trigger = (input.trigger ?? 'time') as ScheduledMessageTrigger;
+    if (!TRIGGERS.includes(trigger)) {
+      throw new AppError(`Unknown trigger "${input.trigger}".`, {
+        code: 'INVALID_SCHEDULE_TRIGGER',
+        statusCode: 400,
+      });
+    }
+
+    const scheduledFor = resolveSendTime(input.sessionId, trigger, input.scheduledFor);
+    if (scheduledFor.getTime() - Date.now() > MAX_SCHEDULE_AHEAD_MS) {
+      throw new AppError('That is too far in the future to schedule.', {
+        code: 'SCHEDULE_TOO_FAR_AHEAD',
+        statusCode: 400,
       });
     }
 
@@ -136,6 +197,7 @@ export const scheduledMessagesService = {
       content,
       options: input.options ?? {},
       scheduledFor,
+      trigger,
     }));
     announceScheduledMessagesChanged(scheduled.sessionId);
     return scheduled;
@@ -143,6 +205,14 @@ export const scheduledMessagesService = {
 
   listForSession(userId: number, sessionId: string): ScheduledMessage[] {
     return scheduledMessagesDb.listForSession(userId, sessionId).map(toScheduledMessage);
+  },
+
+  /** When each trigger would send right now, for the composer's menu; null where it cannot be used. */
+  triggerTimes(sessionId: string): { cacheExpiry: string | null; usageReset: string | null } {
+    return {
+      cacheExpiry: cacheExpirySendTime(sessionId)?.toISOString() ?? null,
+      usageReset: usageResetSendTime()?.toISOString() ?? null,
+    };
   },
 
   listPending(userId: number): ScheduledMessage[] {

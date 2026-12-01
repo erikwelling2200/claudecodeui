@@ -71,6 +71,15 @@ export type ProviderModelActions = {
 /** Identifies the workspace pane the user is looking at; plugin panes are namespaced by plugin id. */
 export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'tasks' | 'browser' | `plugin:${string}`;
 
+/**
+ * What decides when a scheduled message goes: a fixed time, two minutes before the chat's prompt cache expires
+ * (moved along by every turn), or just after the plan's session usage window resets.
+ */
+export type ScheduleTrigger = 'time' | 'cache_expiry' | 'usage_reset';
+
+/** When each non-time trigger would send right now; null where it cannot be used. */
+export type ScheduleTriggerTimes = { cacheExpiry: string | null; usageReset: string | null };
+
 /** A message queued to be sent to a session at a future time. */
 export type ScheduledMessage = {
   id: string;
@@ -79,6 +88,7 @@ export type ScheduledMessage = {
   options: Record<string, unknown>;
   /** ISO instant, so the schedule does not move when the user changes time zone. */
   scheduledFor: string;
+  trigger: ScheduleTrigger;
   status: 'pending' | 'sent' | 'failed' | 'cancelled';
   /** Why it did not go, when `status` is `failed`. */
   failureReason: string | null;

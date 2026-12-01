@@ -323,8 +323,9 @@ export const api = {
   scheduledMessages: {
     list: (sessionId?: string) =>
       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
-    create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+    create: (body: { sessionId: string; content: string; scheduledFor?: string; trigger?: string; options?: unknown }) =>
       post('/api/scheduled-messages', body),
+    triggers: (sessionId: string) => get(`/api/scheduled-messages/triggers${query({ sessionId })}`),
     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
   },
 

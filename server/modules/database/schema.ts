@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     -- UTC. The client sends an absolute instant so the schedule does not move
     -- when the user changes time zone between scheduling and firing.
     scheduled_for DATETIME NOT NULL,
+    -- time | cache_expiry | usage_reset. The last two keep scheduled_for as
+    -- their current estimate, so the due-message poll needs no special case.
+    trigger_kind TEXT NOT NULL DEFAULT 'time',
     -- pending | sent | failed | cancelled
     status TEXT NOT NULL DEFAULT 'pending',
     -- Why a failed one failed, shown next to it in the composer.
