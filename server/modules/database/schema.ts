@@ -295,6 +295,37 @@ CREATE TABLE IF NOT EXISTS session_worktrees (
 `;
 
 /**
+ * Review comments anchored to a passage of a document. \`target_kind\` says
+ * what the document is ('plan': a chat's plan, keyed by session id; 'file': a
+ * file, keyed by absolute path) and \`anchor_json\` holds a text-quote anchor
+ * \`{ exact, prefix, suffix }\`, so a thread survives edits elsewhere in the
+ * document and reads as outdated once its passage is gone.
+ */
+export const COMMENT_THREADS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS comment_threads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_kind TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    anchor_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+`;
+
+/** The messages of a comment thread, written by the user or by Claude. */
+export const COMMENT_MESSAGES_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS comment_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (thread_id) REFERENCES comment_threads(id) ON DELETE CASCADE
+);
+`;
+
+/**
  * Provider sessions an app session has moved off, and must never move back to.
  *
  * Editing a message on a provider that cannot resume a transcript partway

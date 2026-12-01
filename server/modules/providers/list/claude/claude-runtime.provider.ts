@@ -518,6 +518,7 @@ function readCredentialEnv(env: NodeJS.ProcessEnv | undefined): string {
 const PLAN_MODE_TOOLS = [
   'Read', 'Task', 'exit_plan_mode', 'TodoRead', 'TodoWrite', 'WebFetch', 'WebSearch',
   'mcp__cloudcli-chat__set_chat_name', 'mcp__cloudcli-chat__get_chat_threads',
+  'mcp__cloudcli-chat__get_comments', 'mcp__cloudcli-chat__reply_to_comment',
 ];
 
 const CLAUDE_PERMISSION_MODES = new Set(['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk']);

@@ -285,6 +285,9 @@ function ChatInterface({
     handleAbortSession,
     isStoppingSession,
     handlePermissionDecision,
+    pendingPlanRequest,
+    revisePendingPlan,
+    buildPendingPlan,
     handleGrantToolPermission,
     handleInputFocusChange,
     isInputFocused,
@@ -321,7 +324,10 @@ function ChatInterface({
     scrollToBottom,
     addMessage,
     setIsUserScrolledUp,
+    pendingPermissionRequests,
     setPendingPermissionRequests,
+    availablePermissionModes,
+    selectPermissionMode,
     resolvePermissionModeForProvider,
   });
 
@@ -436,20 +442,12 @@ function ChatInterface({
     }
   }, [currentProviderEffort, currentProviderModel, input, permissionMode, scheduleMessage, setInput]);
 
-  // Building an approved plan continues in auto mode, where the provider offers it.
-  const handlePlanBuild = useCallback((requestId: string) => {
-    const buildMode = availablePermissionModes.includes('auto') ? 'auto' : undefined;
-    if (buildMode) {
-      selectPermissionMode(buildMode, { applyToLiveTurn: false });
-    }
-    handlePermissionDecision(requestId, { allow: true, permissionMode: buildMode });
-  }, [availablePermissionModes, selectPermissionMode, handlePermissionDecision]);
-
   const permissionContextValue = useMemo(() => ({
     pendingPermissionRequests,
     handlePermissionDecision,
-    handlePlanBuild,
-  }), [pendingPermissionRequests, handlePermissionDecision, handlePlanBuild]);
+    planSessionId: selectedSession?.id || currentSessionId || null,
+    revisePendingPlan,
+  }), [pendingPermissionRequests, handlePermissionDecision, selectedSession?.id, currentSessionId, revisePendingPlan]);
 
   // Lets markdown image paths in the transcript resolve against this project.
   const markdownWorkspaceValue = useMemo(() => ({
@@ -642,6 +640,8 @@ function ChatInterface({
           pendingPermissionRequests={pendingPermissionRequests}
           handlePermissionDecision={handlePermissionDecision}
           handleGrantToolPermission={handleGrantToolPermission}
+          hasPendingPlan={pendingPlanRequest !== null}
+          onBuildPlan={buildPendingPlan}
           activity={sessionActivity}
           isLoading={isProcessing}
           canAbortSession={canAbortSession}

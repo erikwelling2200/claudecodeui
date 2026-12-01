@@ -15,6 +15,7 @@ import { PaperclipIcon, SlashIcon,Loader2, ArrowUpIcon, PencilIcon, RadioTowerIc
 import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceAvailable } from '@/modules/chat/hooks/useVoiceAvailable';
 import { MCP_ELICITATION_TOOL_NAME } from '@/shared/constants';
+import { Button } from '@/shared/ui';
 import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, QueuedDraft, ScheduledMessage, SlashCommand,SessionActivity,PendingPermissionRequest,PermissionMode,ProviderModelOption } from '@/shared/types';
 import {
   PromptInput,
@@ -44,6 +45,8 @@ import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMe
 import type { CacheKeepaliveState } from '@/modules/chat/utils/cacheKeepalive';
 import type { RemoteControlStatus } from '@/modules/chat/utils/remoteControl';
 
+const IS_APPLE_PLATFORM = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
 type MentionableFile = {
   name: string;
   path: string;
@@ -56,6 +59,9 @@ type ChatComposerProps = {
     decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown },
   ) => void;
   handleGrantToolPermission: (suggestion: { entry: string; toolName: string }) => { success: boolean };
+  // A plan waits for approval: a send asks for a revision, and the Build button approves it.
+  hasPendingPlan?: boolean;
+  onBuildPlan?: () => Promise<void>;
   activity: SessionActivity | null;
   isLoading: boolean;
   /** False while the turn in flight runs in a CLI process the app does not drive, which nothing here can stop. */
@@ -182,6 +188,8 @@ export default function ChatComposer({
   pendingPermissionRequests,
   handlePermissionDecision,
   handleGrantToolPermission,
+  hasPendingPlan = false,
+  onBuildPlan,
   activity,
   isLoading,
   canAbortSession,
@@ -329,14 +337,19 @@ export default function ChatComposer({
 
   const hasQueuedDraft = Boolean(queuedDraft);
   const canQueueDraft = isLoading && Boolean(input.trim() || attachedFiles.length > 0);
-  const submitHint = canQueueDraft
+  const buildShortcut = `${IS_APPLE_PLATFORM ? '⌘' : 'Ctrl'}${sendByCtrlEnter ? '+Shift' : ''}+Enter`;
+  const submitHint = hasPendingPlan
+    ? t('input.hintText.planPending', { shortcut: buildShortcut, defaultValue: 'Enter to revise the plan · {{shortcut}} to build it' })
+    : canQueueDraft
     ? hasQueuedDraft
       ? t('input.hintText.appendQueued', { defaultValue: 'Enter to add to the queued message' })
       : t('input.hintText.queue', { defaultValue: 'Enter to queue your next message' })
     : sendByCtrlEnter
       ? t('input.hintText.ctrlEnter')
       : t('input.hintText.enter');
-  const submitAriaLabel = canQueueDraft
+  const submitAriaLabel = hasPendingPlan
+    ? t('input.revisePlan', { defaultValue: 'Revise plan' })
+    : canQueueDraft
     ? hasQueuedDraft
       ? t('input.queue.append', { defaultValue: 'Add to queued message' })
       : t('input.queue.sendNext', { defaultValue: 'Queue next message' })
@@ -628,6 +641,19 @@ export default function ChatComposer({
           </PromptInputTools>
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {hasPendingPlan && onBuildPlan && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-9"
+                onClick={() => void onBuildPlan()}
+                title={buildShortcut}
+              >
+                {t('input.buildPlan', { defaultValue: 'Build' })}
+                <kbd className="rounded bg-primary-foreground/20 px-1 py-0.5 font-mono text-[10px]">{buildShortcut}</kbd>
+              </Button>
+            )}
+
             <ScheduleMessagePopover
               disabled={!input.trim()}
               onSchedule={onScheduleMessage}

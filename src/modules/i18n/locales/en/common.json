@@ -473,5 +473,17 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "jump": "Scroll to this message"
+  },
+  "comments": {
+    "add": "Comment",
+    "reply": "Reply",
+    "cancel": "Cancel",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "delete": "Delete",
+    "you": "You",
+    "outdated": "outdated",
+    "resolvedCount_one": "{{count}} resolved",
+    "resolvedCount_other": "{{count}} resolved"
   }
 }

@@ -768,7 +768,9 @@ type MessageKind =
   // Another client has the session on screen, so its unread dot goes.
   | 'session_read'
   // A chat moved to another worktree; the file tree and editor read its folders again.
-  | 'session_worktrees_changed';
+  | 'session_worktrees_changed'
+  // A comment thread changed; whoever shows its document reads the threads again.
+  | 'comments_changed';
 
 // ---------------------------
 
@@ -2244,3 +2246,35 @@ export type WorktreeCheckoutState = {
  * without tool calls), or only the user's prompts. Chosen in ChatFindBar, applied by useChatFind.
  */
 export type FindScope = 'all' | 'io' | 'prompts';
+
+// ----------------- COMMENTS ------------
+
+/** Where a comment thread sits in its document: the quoted passage plus a little text on either side. */
+export type CommentAnchor = {
+  exact: string;
+  prefix: string;
+  suffix: string;
+};
+
+export type CommentAuthor = 'user' | 'claude';
+
+export type CommentThreadStatus = 'open' | 'resolved';
+
+export type CommentMessage = {
+  id: number;
+  author: CommentAuthor;
+  body: string;
+  createdAt: string;
+};
+
+/** A review thread on a document: 'plan' (keyed by session id) or 'file' (keyed by absolute path). */
+export type CommentThread = {
+  id: number;
+  targetKind: string;
+  targetKey: string;
+  anchor: CommentAnchor;
+  status: CommentThreadStatus;
+  createdAt: string;
+  updatedAt: string;
+  messages: CommentMessage[];
+};
