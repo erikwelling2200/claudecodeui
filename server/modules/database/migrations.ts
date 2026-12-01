@@ -2,6 +2,8 @@ import { Database } from 'better-sqlite3';
 
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
+  COMMENT_MESSAGES_TABLE_SCHEMA_SQL,
+  COMMENT_THREADS_TABLE_SCHEMA_SQL,
   LAST_SCANNED_AT_SQL,
   NOTIFICATION_CHANNEL_ENDPOINTS_TABLE_SCHEMA_SQL,
   PROJECT_FOLDERS_TABLE_SCHEMA_SQL,
@@ -658,6 +660,10 @@ export const runMigrations = (db: Database) => {
     db.exec(USER_PREFERENCES_TABLE_SCHEMA_SQL);
     db.exec(SESSION_DRAFTS_TABLE_SCHEMA_SQL);
     db.exec(SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL);
+    db.exec(COMMENT_THREADS_TABLE_SCHEMA_SQL);
+    db.exec(COMMENT_MESSAGES_TABLE_SCHEMA_SQL);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_comment_threads_target ON comment_threads(target_kind, target_key)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_comment_messages_thread ON comment_messages(thread_id)');
     addSupersededTranscriptPathColumn(db);
 
     db.exec(PROJECTS_TABLE_SCHEMA_SQL);

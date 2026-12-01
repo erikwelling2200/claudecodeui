@@ -7,6 +7,8 @@ export { claudeApiSpendDb } from '@/modules/database/repositories/claude-api-spe
 // claudeApiUsageDb: used by Usage to record each API-key response's tokens and price the minutes the organization's report lags behind.
 export { claudeApiUsageDb } from '@/modules/database/repositories/claude-api-usage.db.js';
 export type { ClaudeApiUsageRow } from '@/modules/database/repositories/claude-api-usage.db.js';
+// commentsDb: used by Comments to keep review threads on plans and files.
+export { commentsDb } from '@/modules/database/repositories/comments.db.js';
 export { credentialsDb } from '@/modules/database/repositories/credentials.js';
 export { githubTokensDb } from '@/modules/database/repositories/github-tokens.js';
 export { notificationChannelEndpointsDb } from '@/modules/database/repositories/notification-channel-endpoints.js';

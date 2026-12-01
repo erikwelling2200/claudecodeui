@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChangeEvent,
   ClipboardEvent,
@@ -31,6 +31,12 @@ import {
   writeDraftText,
 } from '@/shared/chatDrafts';
 import { escapeRegExp } from '@/modules/chat/utils/chatFormatting';
+import {
+  buildPlanApprovalNote,
+  buildPlanRevisionMessage,
+  isPlanRequest,
+  readPlanCommentsForClaude,
+} from '@/modules/chat/utils/planReview';
 import { describeBackgroundTask, ownBackgroundTasks, sendFitsLiveTurn } from '@/modules/chat/utils/backgroundTasks';
 import {
   addPendingSteer,
@@ -44,6 +50,9 @@ import { useInputHistory } from '@/modules/chat/hooks/useInputHistory';
 import { useSlashCommands } from '@/modules/chat/hooks/useSlashCommands';
 import { readRemoteControlWanted, setRemoteControlWanted } from '@/modules/chat/utils/remoteControl';
 import { writeSessionPermissionMode } from '@/modules/chat/utils/permissionModeStorage';
+
+const NO_PERMISSION_REQUESTS: PendingPermissionRequest[] = [];
+const NO_PERMISSION_MODES: PermissionMode[] = [];
 
 type UseChatComposerStateArgs = {
   selectedProject: Project | null;
@@ -80,7 +89,11 @@ type UseChatComposerStateArgs = {
   scrollToBottom: () => void;
   addMessage: (msg: ChatMessage) => void;
   setIsUserScrolledUp: (isScrolledUp: boolean) => void;
+  pendingPermissionRequests?: PendingPermissionRequest[];
   setPendingPermissionRequests: Dispatch<SetStateAction<PendingPermissionRequest[]>>;
+  // The modes a plan can be built in, and how to switch to one; without them a plan builds in the current mode.
+  availablePermissionModes?: PermissionMode[];
+  selectPermissionMode?: (mode: PermissionMode, options?: { applyToLiveTurn?: boolean }) => void;
 };
 
 type MentionableFile = {
@@ -250,7 +263,10 @@ export function useChatComposerState({
   scrollToBottom,
   addMessage,
   setIsUserScrolledUp,
+  pendingPermissionRequests = NO_PERMISSION_REQUESTS,
   setPendingPermissionRequests,
+  availablePermissionModes = NO_PERMISSION_MODES,
+  selectPermissionMode,
 }: UseChatComposerStateArgs) {
   const { t } = useTranslation('chat');
   // The composer text together with the chat scope it belongs to. They are one
@@ -940,6 +956,112 @@ export function useChatComposerState({
     [resetCommandMenuState, setInput],
   );
 
+  const handlePermissionDecision = useCallback(
+    (
+      requestIds: string | string[],
+      decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown; permissionMode?: PermissionMode },
+    ) => {
+      const ids = Array.isArray(requestIds) ? requestIds : [requestIds];
+      const validIds = ids.filter(Boolean);
+      if (validIds.length === 0) {
+        return;
+      }
+
+      validIds.forEach((requestId) => {
+        sendMessage({
+          type: 'chat.permission-response',
+          requestId,
+          allow: Boolean(decision?.allow),
+          updatedInput: decision?.updatedInput,
+          message: decision?.message,
+          rememberEntry: decision?.rememberEntry,
+          permissionMode: decision?.permissionMode,
+        });
+      });
+
+      setPendingPermissionRequests((previous) =>
+        previous.filter((request) => !validIds.includes(request.requestId)),
+      );
+    },
+    [sendMessage, setPendingPermissionRequests],
+  );
+
+  const pendingPlanRequest = useMemo(
+    () => pendingPermissionRequests.find(isPlanRequest) ?? null,
+    [pendingPermissionRequests],
+  );
+
+  // A message for the running turn that did not come from the composer box; it shows as pending until Claude reads it.
+  const sendSteerNote = useCallback((content: string) => {
+    if (!steerSessionId) throw new Error('Cannot send a message mid-turn without a session');
+    const options = buildSendOptions(content);
+    const steerId = crypto.randomUUID();
+    addPendingSteer({
+      steerId,
+      sessionId: steerSessionId,
+      content,
+      attachmentCount: 0,
+      resend: { content, attachments: [], uploadedAttachments: [], options },
+    });
+    sendMessage({ type: 'chat.steer', sessionId: steerSessionId, steerId, content, options: { ...options, attachments: [] } });
+  }, [buildSendOptions, sendMessage, steerSessionId]);
+
+  const reportPlanCommentsError = useCallback((error: unknown) => {
+    addMessage({
+      type: 'error',
+      content: `Could not read the plan comments: ${error instanceof Error ? error.message : String(error)}`,
+      timestamp: new Date(),
+    });
+  }, [addMessage]);
+
+  /** Sends the pending plan back for revision with the user's reply and the comments waiting for Claude. */
+  const revisePendingPlan = useCallback(async (reply: string): Promise<boolean> => {
+    if (!pendingPlanRequest) return false;
+    let comments: string;
+    try {
+      comments = await readPlanCommentsForClaude(steerSessionId);
+    } catch (error) {
+      reportPlanCommentsError(error);
+      return false;
+    }
+    handlePermissionDecision(pendingPlanRequest.requestId, { allow: false, message: buildPlanRevisionMessage(reply, comments) });
+    return true;
+  }, [handlePermissionDecision, pendingPlanRequest, reportPlanCommentsError, steerSessionId]);
+
+  /**
+   * Approves the pending plan and builds it in auto mode, where the provider offers it. An approval carries no
+   * text, so the composer text and the comments waiting for Claude follow as a message Claude reads next.
+   */
+  const buildPendingPlan = useCallback(async () => {
+    if (!pendingPlanRequest) return;
+    const note = inputValueRef.current;
+    const scope = draftScopeRef.current;
+    let comments: string;
+    try {
+      comments = await readPlanCommentsForClaude(steerSessionId);
+    } catch (error) {
+      reportPlanCommentsError(error);
+      return;
+    }
+    const buildMode = availablePermissionModes.includes('auto') && selectPermissionMode ? 'auto' : undefined;
+    if (buildMode) {
+      selectPermissionMode?.(buildMode, { applyToLiveTurn: false });
+    }
+    handlePermissionDecision(pendingPlanRequest.requestId, { allow: true, permissionMode: buildMode });
+    const approvalNote = buildPlanApprovalNote(note, comments);
+    if (approvalNote) sendSteerNote(approvalNote);
+    if (note.trim()) clearComposerAfterSend(scope, steerSessionId, note, []);
+  }, [
+    availablePermissionModes,
+    clearComposerAfterSend,
+    handlePermissionDecision,
+    pendingPlanRequest,
+    reportPlanCommentsError,
+    selectPermissionMode,
+    sendSteerNote,
+    steerSessionId,
+  ]);
+
   const submitMessage = useCallback(
     async (
       event: FormEvent<HTMLFormElement> | MouseEvent | TouchEvent | KeyboardEvent<HTMLTextAreaElement>,
@@ -963,6 +1085,14 @@ export function useChatComposerState({
       // The chat this send belongs to: the upload and session allocation below can outlast a
       // chat switch, and the cleanup at the end must not empty whichever chat is open by then.
       const submittedScope = draftScopeRef.current;
+
+      // While a plan waits for approval, a reply asks for a revised plan. Attachments stay in the composer.
+      if (pendingPlanRequest && !queuedSubmission && !currentInput.trimStart().startsWith('/')) {
+        if (await revisePendingPlan(currentInput)) {
+          clearComposerAfterSend(submittedScope, steerSessionId, currentInput, []);
+        }
+        return;
+      }
 
       // A turn is already in flight: stash this message instead of sending it.
       // Upload attached files now so the queued record contains durable image
@@ -1254,9 +1384,11 @@ export function useChatComposerState({
       noContext,
       onSessionProcessing,
       onSessionEstablished,
+      pendingPlanRequest,
       permissionMode,
       provider,
       queueMessage,
+      revisePendingPlan,
       resolvePermissionModeForProvider,
       recordSentMessage,
       resetCommandMenuState,
@@ -1599,6 +1731,13 @@ export function useChatComposerState({
           return;
         }
 
+        // Builds a waiting plan; with Ctrl+Enter already the send key, Shift is added to tell the two apart.
+        if (pendingPlanRequest && (event.ctrlKey || event.metaKey) && event.shiftKey === Boolean(sendByCtrlEnter)) {
+          event.preventDefault();
+          void buildPendingPlan();
+          return;
+        }
+
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
           event.preventDefault();
           handleSubmit(event);
@@ -1620,11 +1759,13 @@ export function useChatComposerState({
     [
       canAbortSession,
       cyclePermissionMode,
+      buildPendingPlan,
       handleAbortSession,
       handleCommandMenuKeyDown,
       handleFileMentionsKeyDown,
       handleHistoryKeyDown,
       handleSubmit,
+      pendingPlanRequest,
       sendByCtrlEnter,
       stopByEscape,
       showCommandMenu,
@@ -1657,36 +1798,6 @@ export function useChatComposerState({
       return grantClaudeToolPermission(suggestion.entry);
     },
     [provider],
-  );
-
-  const handlePermissionDecision = useCallback(
-    (
-      requestIds: string | string[],
-      decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown; permissionMode?: PermissionMode },
-    ) => {
-      const ids = Array.isArray(requestIds) ? requestIds : [requestIds];
-      const validIds = ids.filter(Boolean);
-      if (validIds.length === 0) {
-        return;
-      }
-
-      validIds.forEach((requestId) => {
-        sendMessage({
-          type: 'chat.permission-response',
-          requestId,
-          allow: Boolean(decision?.allow),
-          updatedInput: decision?.updatedInput,
-          message: decision?.message,
-          rememberEntry: decision?.rememberEntry,
-          permissionMode: decision?.permissionMode,
-        });
-      });
-
-      setPendingPermissionRequests((previous) =>
-        previous.filter((request) => !validIds.includes(request.requestId)),
-      );
-    },
-    [sendMessage, setPendingPermissionRequests],
   );
 
   const [isInputFocused, setIsInputFocused] = useState(false);
@@ -1810,6 +1921,9 @@ export function useChatComposerState({
     isStoppingSession: stoppingSessionId !== null
       && stoppingSessionId === (selectedSession?.id || currentSessionId || null),
     handlePermissionDecision,
+    pendingPlanRequest,
+    revisePendingPlan,
+    buildPendingPlan,
     handleGrantToolPermission,
     handleInputFocusChange,
     isInputFocused,

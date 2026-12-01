@@ -8,8 +8,10 @@ export type PermissionContextValue = {
     requestIds: string | string[],
     decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown },
   ) => void;
-  /** Approves a pending plan and leaves plan mode for the mode the build runs in. */
-  handlePlanBuild: (requestId: string) => void;
+  /** Session id the chat's plan comments are kept under. */
+  planSessionId: string | null;
+  /** Sends the pending plan back with a reply and the comments waiting for Claude; false when nothing was sent. */
+  revisePendingPlan: (reply: string) => Promise<boolean>;
 };
 
 const PermissionContext = createContext<PermissionContextValue | null>(null);

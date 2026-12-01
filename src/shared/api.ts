@@ -3,7 +3,7 @@ import {
   getStoredAuthToken,
   storeAuthToken,
 } from '@/shared/authToken';
-import type { GitTarget, LockstepGroup } from '@/shared/types';
+import type { CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
@@ -510,6 +510,18 @@ export const api = {
     release: (unitKey: string, suffix: string) => post('/api/worktree-claims/release', { unit: unitKey, suffix }),
     // The worktrees a chat works in, kept after its locks expire.
     sessionWorktrees: (sessionId: string) => get(`/api/worktree-claims/session-worktrees${query({ session: sessionId })}`),
+  },
+
+  comments: {
+    list: (targetKind: string, targetKey: string) => get(`/api/comments${query({ kind: targetKind, key: targetKey })}`),
+    // The open threads as plain text for Claude; awaitingOnly keeps the threads where the user wrote last.
+    formatForClaude: (targetKind: string, targetKey: string, awaitingOnly: boolean) =>
+      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`),
+    createThread: (targetKind: string, targetKey: string, anchor: CommentAnchor, body: string) =>
+      post('/api/comments/threads', { targetKind, targetKey, anchor, body }),
+    reply: (threadId: number, body: string) => post(`/api/comments/threads/${threadId}/messages`, { body }),
+    setStatus: (threadId: number, status: CommentThreadStatus) => patch(`/api/comments/threads/${threadId}`, { status }),
+    remove: (threadId: number) => del(`/api/comments/threads/${threadId}`),
   },
 
   sessionTasks: {

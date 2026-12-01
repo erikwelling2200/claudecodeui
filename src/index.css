@@ -1030,6 +1030,17 @@
     color: #000;
   }
 
+  /* Passages with an open review comment thread (src/modules/comments) */
+  ::highlight(comment-thread) {
+    background-color: rgb(59 130 246 / 0.22);
+    color: inherit;
+  }
+
+  ::highlight(comment-thread-active) {
+    background-color: rgb(59 130 246 / 0.5);
+    color: inherit;
+  }
+
   /* Editor find bar matches in rendered views (markdown preview, PDF text layer), painted through the CSS Custom Highlight API */
   ::highlight(file-find-match) {
     background-color: rgb(250 204 21 / 0.45);

@@ -28,6 +28,24 @@ const tools = [
     },
   },
   {
+    name: 'get_comments',
+    description: 'List the open review comment threads the user left on the plan of this chat, with each thread id, the quoted passage and every message so far.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'reply_to_comment',
+    description: 'Reply in one review comment thread the user left on a plan or file. Answer the comment directly: say what you changed or will change, '
+      + 'or ask what you need to know. Only the user resolves a thread.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: { type: 'number', description: 'The thread id, as listed in "[thread <id>]".' },
+        body: { type: 'string', description: 'The reply, in markdown.' },
+      },
+      required: ['threadId', 'body'],
+    },
+  },
+  {
     name: 'start_chat',
     description: 'Start a new CloudCLI chat that runs the given message as its first turn, in auto permission mode and on the same provider as this chat. '
       + 'By default it is a thread of this chat, folded under it in the CloudCLI sidebar. It is a full chat the user can open and talk to, not a subagent. '
@@ -251,6 +269,14 @@ async function callTool(name: string, args: Record<string, unknown>) {
       case 'set_chat_name': {
         const result = await callChatToolsApi(name, { name: args.name }) as { summary?: string };
         return { content: [{ type: 'text', text: `Chat renamed to "${result?.summary ?? args.name}".` }] };
+      }
+      case 'get_comments': {
+        const result = await callChatToolsApi(name, {}) as { text: string };
+        return { content: [{ type: 'text', text: result.text || 'The plan of this chat has no open comments.' }] };
+      }
+      case 'reply_to_comment': {
+        await callChatToolsApi(name, { threadId: args.threadId, body: args.body });
+        return { content: [{ type: 'text', text: `Replied in thread ${args.threadId}.` }] };
       }
       case 'start_chat': {
         const input = { message: args.message, model: args.model, effort: args.effort, projectPath: args.projectPath, parentSessionId: args.parentSessionId, topLevel: args.topLevel };

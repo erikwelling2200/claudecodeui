@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronsUpDown, FileText } from 'lucide-react';
+import { ChevronsUpDown, FileText, MessagesSquare } from 'lucide-react';
 
 import {
   Card,
@@ -14,8 +14,16 @@ import {
   CollapsibleContent,
   Shimmer,
 } from '@/shared/ui';
+import {
+  CommentThreadList,
+  SelectionCommentButton,
+  isAwaitingClaude,
+  useCommentHighlights,
+  useCommentThreads,
+} from '@/modules/comments';
 import { usePermission } from '@/modules/chat/context/PermissionContext';
 import { MarkdownContent } from '@/modules/chat/tools/ContentRenderers/MarkdownContent';
+import { PLAN_COMMENT_TARGET, isPlanRequest } from '@/modules/chat/utils/planReview';
 
 type PlanDisplayProps = {
   title: string;
@@ -30,7 +38,8 @@ type PlanDisplayProps = {
 
 /**
  * Rendered by chat's ToolRenderer for plan tools (ExitPlanMode), showing the
- * proposed plan inline together with its build/revise permission decision.
+ * proposed plan inline with the review comments on it. Building or revising a
+ * pending plan happens in the chat composer.
  */
 export const PlanDisplay: React.FC<PlanDisplayProps> = ({
   title,
@@ -44,23 +53,26 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
   const { t } = useTranslation();
   const permissionCtx = usePermission();
 
-  const pendingRequest = permissionCtx?.pendingPermissionRequests.find(
-    (r) => r.toolName === 'ExitPlanMode' || r.toolName === 'exit_plan_mode'
-  );
+  const pendingRequest = permissionCtx?.pendingPermissionRequests.find(isPlanRequest);
+  const comments = useCommentThreads(PLAN_COMMENT_TARGET, permissionCtx?.planSessionId ?? null);
+  const planRef = useRef<HTMLDivElement | null>(null);
+  const [planElement, setPlanElement] = useState<HTMLDivElement | null>(null);
+  const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
+  const { rangesById, threadAt } = useCommentHighlights(planElement, comments.threads, activeThreadId);
+  const anchoredIds = new Set(rangesById.keys());
+  // Every plan card of a chat shares its threads; an older card lists only those it holds the passage of.
+  const shownThreads = pendingRequest ? comments.threads : comments.threads.filter((thread) => anchoredIds.has(thread.id));
+  const awaitingCount = comments.threads.filter(isAwaitingClaude).length;
+  const openCount = comments.threads.filter((thread) => thread.status === 'open').length;
 
-  const handleBuild = () => {
-    if (pendingRequest && permissionCtx) {
-      permissionCtx.handlePlanBuild(pendingRequest.requestId);
-    }
+  const handleAskClaude = () => {
+    if (permissionCtx) void permissionCtx.revisePendingPlan('');
   };
 
-  const handleRevise = () => {
-    if (pendingRequest && permissionCtx) {
-      permissionCtx.handlePermissionDecision(pendingRequest.requestId, {
-        allow: false,
-        message: t('chat:misc.userAskedRevise'),
-      });
-    }
+  const handlePlanClick = (event: React.MouseEvent) => {
+    if (window.getSelection()?.isCollapsed === false) return;
+    const threadId = threadAt(event.clientX, event.clientY);
+    if (threadId !== null) setActiveThreadId(threadId);
   };
 
   return (
@@ -73,6 +85,15 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
             <CardTitle className="text-sm font-semibold">
               {isStreaming ? <Shimmer>{title}</Shimmer> : title}
             </CardTitle>
+            {comments.threads.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {t('chat:plan.commentCounts', {
+                  open: openCount,
+                  resolved: comments.threads.length - openCount,
+                  defaultValue: '{{open}} open · {{resolved}} resolved',
+                })}
+              </span>
+            )}
           </div>
           <CollapsibleTrigger className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
             <ChevronsUpDown className="h-4 w-4" />
@@ -84,15 +105,40 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
         <CollapsibleContent>
           <CardContent className="px-4 pb-4 pt-3">
             {content ? (
-              <MarkdownContent
-                content={content}
-                className="prose prose-sm max-w-none dark:prose-invert"
-              />
+              <div
+                ref={(element) => {
+                  planRef.current = element;
+                  setPlanElement(element);
+                }}
+                onClick={handlePlanClick}
+              >
+                <MarkdownContent
+                  content={content}
+                  className="prose prose-sm max-w-none dark:prose-invert"
+                />
+              </div>
             ) : isStreaming ? (
               <div className="py-2">
                 <Shimmer>Generating plan...</Shimmer>
               </div>
             ) : null}
+            {content && !isStreaming && (
+              <SelectionCommentButton containerRef={planRef} onCreate={comments.createThread} />
+            )}
+
+            {shownThreads.length > 0 && (
+              <div className="mt-4 border-t border-border/40 pt-3">
+                <CommentThreadList
+                  threads={shownThreads}
+                  anchoredIds={anchoredIds}
+                  activeThreadId={activeThreadId}
+                  onActivate={setActiveThreadId}
+                  reply={comments.reply}
+                  setStatus={comments.setStatus}
+                  removeThread={comments.removeThread}
+                />
+              </div>
+            )}
 
             {showRawParameters && rawContent && (
               <Collapsible className="mt-3">
@@ -117,22 +163,12 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
           </CardContent>
         </CollapsibleContent>
 
-        {/* Footer — always visible when permission is pending */}
-        {pendingRequest && (
+        {/* The decision itself is taken in the chat composer: a reply revises, its Build button approves. */}
+        {pendingRequest && awaitingCount > 0 && (
           <CardFooter className="justify-end gap-2 border-t border-border/40 px-4 pb-3 pt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleRevise}
-              className="text-muted-foreground"
-            >
-              Revise
-            </Button>
-            <Button size="sm" onClick={handleBuild}>
-              Build{' '}
-              <kbd className="ml-1 rounded bg-primary-foreground/20 px-1 py-0.5 font-mono text-[10px]">
-                ⌘↩
-              </kbd>
+            <Button size="sm" variant="outline" onClick={handleAskClaude}>
+              <MessagesSquare />
+              {t('chat:plan.askClaudeAboutComments', { count: awaitingCount, defaultValue: 'Ask Claude to read comments ({{count}})' })}
             </Button>
           </CardFooter>
         )}

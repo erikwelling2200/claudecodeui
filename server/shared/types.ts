@@ -255,6 +255,8 @@ export type GatewayEventKind =
   | 'scheduled_messages_changed'
   // A chat moved to another worktree; clients showing it read its folders again.
   | 'session_worktrees_changed'
+  // A comment thread changed; clients showing its document read the threads again.
+  | 'comments_changed'
   // A `chat.steer` no turn could take; the sender sends it another way.
   | 'steer_declined';
 
@@ -2236,4 +2238,39 @@ export type CsharpServerInstallServices = {
   getInstallStatus(): Promise<CsharpServerInstallStatus>;
   /** Starts downloading the newest Roslyn language server; resolves once the download has started, not finished. */
   startInstall(): Promise<CsharpServerInstallStatus>;
+};
+
+// ----------------- COMMENTS ------------
+
+/**
+ * Where a comment thread sits in its document, as the quoted passage plus a
+ * little text on either side to tell repeated passages apart.
+ */
+export type CommentAnchor = {
+  exact: string;
+  prefix: string;
+  suffix: string;
+};
+
+export type CommentAuthor = 'user' | 'claude';
+
+export type CommentThreadStatus = 'open' | 'resolved';
+
+export type CommentMessage = {
+  id: number;
+  author: CommentAuthor;
+  body: string;
+  createdAt: string;
+};
+
+/** A review thread on a document: 'plan' (keyed by session id) or 'file' (keyed by absolute path). */
+export type CommentThread = {
+  id: number;
+  targetKind: string;
+  targetKey: string;
+  anchor: CommentAnchor;
+  status: CommentThreadStatus;
+  createdAt: string;
+  updatedAt: string;
+  messages: CommentMessage[];
 };
