@@ -19,7 +19,7 @@ const documentText = Array.from({ length: 20 }, (_, index) => `line ${index + 1}
 
 // Stands in for the real editor: enough of an EditorView for the jump to be
 // computed against a real document, and to record what it dispatched.
-const view = { state: EditorState.create({ doc: documentText }), dispatch };
+const view = { state: EditorState.create({ doc: documentText }), dispatch, root: document, setRoot: vi.fn() };
 
 vi.mock('@uiw/react-codemirror', () => {
   function CodeMirrorStub({ onCreateEditor }: { onCreateEditor?: (view: unknown) => void }) {

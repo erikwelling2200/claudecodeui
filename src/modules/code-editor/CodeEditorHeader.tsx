@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, ExternalLink, Maximize2, Minimize2, Search } from 'lucide-react';
+import { AppWindow, ArrowLeftToLine, Check, Copy, Maximize2, Minimize2, Search } from 'lucide-react';
 
 import { copyTextToClipboard } from '@/shared/utils';
 import type { CodeEditorFile } from '@/shared/types';
@@ -17,8 +17,10 @@ type CodeEditorHeaderProps = {
   // Whether the fullscreen toggle is on: the docked panel's expansion, or the modal's fullscreen.
   isFullscreen: boolean;
   onToggleFullscreen: (() => void) | null;
-  // Only the docked editor can move into the modal.
-  onOpenInModal: (() => void) | null;
+  // Moves this file into a new browser window; null where that is not offered (mobile).
+  onOpenInWindow: (() => void) | null;
+  // Moves this file from its editor window back to the docked editor; null in the main window.
+  onMoveToMainWindow: (() => void) | null;
 };
 
 /** Rendered by CodeEditorFrame inside the code-editor module as the one header every file type shares: name, path and layout toggles. */
@@ -30,7 +32,8 @@ export default function CodeEditorHeader({
   onToggleFind,
   isFullscreen,
   onToggleFullscreen,
-  onOpenInModal,
+  onOpenInWindow,
+  onMoveToMainWindow,
 }: CodeEditorHeaderProps) {
   const { t } = useTranslation('codeEditor');
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
@@ -39,6 +42,8 @@ export default function CodeEditorHeader({
   const copyLabel = pathCopied ? t('actions.pathCopied', 'File path copied') : t('actions.copyPath', 'Copy file path');
   const unsavedLabel = t('unsavedChanges.indicator', 'Unsaved changes');
   const fullscreenLabel = isFullscreen ? t('actions.exitFullscreen') : t('actions.fullscreen');
+  const openInWindowLabel = t('toolbar.openInWindow', 'Open in new window');
+  const moveToMainWindowLabel = t('toolbar.moveToMainWindow', 'Move to main window');
 
   useEffect(() => () => {
     if (copyResetTimeoutRef.current) clearTimeout(copyResetTimeoutRef.current);
@@ -95,9 +100,14 @@ export default function CodeEditorHeader({
         >
           <Search className="h-4 w-4" />
         </button>
-        {onOpenInModal && (
-          <button type="button" onClick={onOpenInModal} className={headerButtonClassName} title={t('toolbar.popOut', 'Open in modal')} aria-label={t('toolbar.popOut', 'Open in modal')}>
-            <ExternalLink className="h-4 w-4" />
+        {onOpenInWindow && (
+          <button type="button" onClick={onOpenInWindow} className={headerButtonClassName} title={openInWindowLabel} aria-label={openInWindowLabel}>
+            <AppWindow className="h-4 w-4" />
+          </button>
+        )}
+        {onMoveToMainWindow && (
+          <button type="button" onClick={onMoveToMainWindow} className={headerButtonClassName} title={moveToMainWindowLabel} aria-label={moveToMainWindowLabel}>
+            <ArrowLeftToLine className="h-4 w-4" />
           </button>
         )}
         {onToggleFullscreen && (

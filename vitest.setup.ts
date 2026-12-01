@@ -10,6 +10,9 @@ configure({ asyncUtilTimeout: 5_000 });
 // and effects live — for the rest of the file.
 afterEach(cleanup);
 
+// The code editor saves its open tabs in localStorage, which jsdom keeps for the whole file.
+afterEach(() => localStorage.clear());
+
 // jsdom ships no `matchMedia`, and components that pick a layout from the
 // viewport call it during render. Report the desktop breakpoint, which is the
 // layout the sidebar row tests assert on.

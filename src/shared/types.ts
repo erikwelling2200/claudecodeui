@@ -1018,6 +1018,8 @@ export type CodeEditorTab = {
   file: CodeEditorFile;
   // The latest line this tab was asked to reveal; replaced, never mutated, so each request jumps once.
   gotoTarget: CodeEditorGotoTarget | null;
+  // 'main' for the docked editor, otherwise the id of the editor window the tab was moved into.
+  windowId: string;
 };
 
 /** A C# definition or reference location as the csharp-language API returns it. Line and character are 0-based; `access` is null for definitions and for references Roslyn classifies as neither. */
