@@ -60,6 +60,9 @@ type ChatMessagesPaneProps = {
   isTaskMasterInstalled: boolean | null;
   onShowAllTasks?: (() => void) | null;
   setInput: Dispatch<SetStateAction<string>>;
+  /** Null hides the switch: only a Claude chat that has not been created yet can start without context. */
+  noContext: boolean | null;
+  onNoContextChange: (enabled: boolean) => void;
   isLoadingMoreMessages: boolean;
   hasMoreMessages: boolean;
   totalMessages: number;
@@ -129,6 +132,8 @@ function ChatMessagesPane({
   isTaskMasterInstalled,
   onShowAllTasks,
   setInput,
+  noContext,
+  onNoContextChange,
   isLoadingMoreMessages,
   hasMoreMessages,
   totalMessages,
@@ -264,6 +269,8 @@ function ChatMessagesPane({
           isTaskMasterInstalled={isTaskMasterInstalled}
           onShowAllTasks={onShowAllTasks}
           setInput={setInput}
+          noContext={noContext}
+          onNoContextChange={onNoContextChange}
         />
       ) : (
         <>

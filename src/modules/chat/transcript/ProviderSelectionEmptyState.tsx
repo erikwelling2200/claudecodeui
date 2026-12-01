@@ -26,6 +26,7 @@ import ModelGroupList, { type ModelGroup } from "@/modules/chat/composer/ModelGr
 import ModelLibraryPanel from "@/modules/chat/modals/ModelLibraryPanel";
 import ArchivedChatsModal from "@/modules/chat/modals/ArchivedChatsModal";
 import { writeSelectedProvider } from '@/shared/selectedProvider';
+import { cn } from '@/shared/utils';
 
 const PROVIDER_META: { id: LLMProvider; name: string }[] = [
   { id: "claude", name: "Anthropic" },
@@ -64,6 +65,9 @@ type ProviderSelectionEmptyStateProps = {
   isTaskMasterInstalled: boolean | null;
   onShowAllTasks?: (() => void) | null;
   setInput: React.Dispatch<React.SetStateAction<string>>;
+  /** Null hides the switch: only a Claude chat that has not been created yet can start without context. */
+  noContext: boolean | null;
+  onNoContextChange: (enabled: boolean) => void;
 };
 
 function getModelConfig(
@@ -101,6 +105,8 @@ export default function ProviderSelectionEmptyState({
   isTaskMasterInstalled,
   onShowAllTasks,
   setInput,
+  noContext,
+  onNoContextChange,
 }: ProviderSelectionEmptyStateProps) {
   const { t } = useTranslation("chat");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -361,6 +367,30 @@ export default function ProviderSelectionEmptyState({
               {t("archivedChats.open", { defaultValue: "Archived chats" })}
             </Button>
           </div>
+          {noContext !== null && (
+            <label className="mt-3 flex cursor-pointer items-center justify-center gap-2.5 text-xs text-muted-foreground">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={noContext}
+                onClick={() => onNoContextChange(!noContext)}
+                className={cn(
+                  'relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full border-2 transition-colors duration-200',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  noContext ? 'border-primary bg-primary' : 'border-border bg-muted',
+                )}
+              >
+                <span
+                  className={cn(
+                    'h-3.5 w-3.5 transform rounded-full shadow-sm transition-transform duration-200',
+                    noContext ? 'translate-x-[16px] bg-white' : 'translate-x-[1px] bg-foreground/60 dark:bg-foreground/80',
+                  )}
+                />
+              </button>
+              {t('providerSelection.noContext', { defaultValue: 'Without context' })}
+            </label>
+          )}
+
           {/* Mounted only while open, so its list and search start fresh each time. */}
           {archivedChatsOpen && <ArchivedChatsModal onClose={() => setArchivedChatsOpen(false)} />}
 
