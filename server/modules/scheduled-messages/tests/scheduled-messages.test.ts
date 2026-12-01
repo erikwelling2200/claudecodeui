@@ -11,6 +11,7 @@ import {
   dispatchDueScheduledMessages,
   dispatchQueuedMessages,
   initializeScheduledMessageDispatcher,
+  rescheduleCacheExpiryMessages,
   runDispatchPass,
 } from '@/modules/scheduled-messages/services/scheduled-message-dispatcher.service.js';
 import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
@@ -639,6 +640,45 @@ test('scheduling validates its input', async () => {
       () => scheduledMessagesService.schedule({ ...base, sessionId: 'nope', content: 'hi' }),
       (error: Error & { code?: string }) => error.code === 'SESSION_NOT_FOUND',
     );
+  });
+});
+
+test('a cache-expiry message is refused when the server knows of no cache for the chat', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    assert.throws(
+      () => scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'hi', trigger: 'cache_expiry' }),
+      (error: Error & { code?: string }) => error.code === 'NO_CACHE_EXPIRY',
+    );
+    assert.throws(
+      () => scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'hi', trigger: 'whenever' }),
+      (error: Error & { code?: string }) => error.code === 'INVALID_SCHEDULE_TRIGGER',
+    );
+  });
+});
+
+test('a cache-expiry message goes two minutes before the hour, and every turn moves it along', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    chatRunRegistry.startRun({ appSessionId: SESSION_ID, provider: 'claude', providerSessionId: null, connection: null, userId });
+    const before = Date.now();
+    const scheduled = scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'keep going', trigger: 'cache_expiry' });
+    const timed = scheduledMessagesService.schedule({
+      userId,
+      sessionId: SESSION_ID,
+      content: 'at a fixed time',
+      scheduledFor: new Date(before + 10 * 60_000).toISOString(),
+    });
+
+    assert.equal(scheduled.trigger, 'cache_expiry');
+    const lead = Date.parse(scheduled.scheduledFor) - before;
+    assert.ok(lead >= 58 * 60_000 && lead < 58 * 60_000 + 5_000, `scheduled ${lead} ms out`);
+
+    const settledAt = before + 30 * 60_000;
+    rescheduleCacheExpiryMessages(SESSION_ID, settledAt);
+    const [first, second] = scheduledMessagesService.listForSession(userId, SESSION_ID);
+    assert.equal(first.id, timed.id);
+    assert.equal(first.scheduledFor, timed.scheduledFor);
+    assert.equal(second.id, scheduled.id);
+    assert.equal(Date.parse(second.scheduledFor), settledAt + 58 * 60_000);
   });
 });
 

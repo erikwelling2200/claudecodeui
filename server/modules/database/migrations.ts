@@ -474,6 +474,12 @@ const addCacheKeepaliveColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'cache_keepalive_until', 'TEXT');
 };
 
+/** Adds the `trigger_kind` column that says whether a scheduled message waits for a time, the cache's expiry or a usage reset. */
+const addScheduledMessageTriggerColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'scheduled_messages').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'trigger_kind', "TEXT NOT NULL DEFAULT 'time'");
+};
+
 /** Adds the `isStarred` column that pins a chat to the top of its project. */
 const addSessionIsStarredColumn = (db: Database): void => {
   const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
@@ -687,6 +693,7 @@ export const runMigrations = (db: Database) => {
     ensureProjectsForSessionPaths(db);
     mergeProjectsWithSameNormalizedPath(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
+    addScheduledMessageTriggerColumn(db);
     // Needs the rebuilt sessions table for its foreign key.
     db.exec(SESSION_WORKTREES_TABLE_SCHEMA_SQL);
 

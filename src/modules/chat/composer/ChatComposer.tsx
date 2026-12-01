@@ -16,7 +16,7 @@ import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceAvailable } from '@/modules/chat/hooks/useVoiceAvailable';
 import { MCP_ELICITATION_TOOL_NAME } from '@/shared/constants';
 import { Button } from '@/shared/ui';
-import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, QueuedDraft, ScheduledMessage, SlashCommand,SessionActivity,PendingPermissionRequest,PermissionMode,ProviderModelOption } from '@/shared/types';
+import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, QueuedDraft, ScheduleTriggerTimes, ScheduledMessage, SlashCommand,SessionActivity,PendingPermissionRequest,PermissionMode,ProviderModelOption } from '@/shared/types';
 import {
   PromptInput,
   PromptInputHeader,
@@ -39,6 +39,7 @@ import QueuedMessageCard from '@/modules/chat/composer/QueuedMessageCard';
 import type { PendingSteer } from '@/modules/chat/utils/pendingSteers';
 import BackgroundSendDialog from '@/modules/chat/composer/BackgroundSendDialog';
 import { ScheduleMessagePopover } from '@/modules/chat/composer/ScheduleMessagePopover';
+import type { ScheduleWhen } from '@/modules/chat/composer/useScheduledMessages';
 import { ScheduledMessageList } from '@/modules/chat/composer/ScheduledMessageList';
 import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
 import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMenu';
@@ -106,7 +107,8 @@ type ChatComposerProps = {
   onCancelEditMessage: () => void;
   /** Messages waiting to be sent to this session later. */
   scheduledMessages: ScheduledMessage[];
-  onScheduleMessage: (scheduledFor: Date) => void;
+  onScheduleMessage: (when: ScheduleWhen) => void;
+  onLoadScheduleTriggerTimes: () => Promise<ScheduleTriggerTimes>;
   onCancelScheduledMessage: (id: string) => void;
   onEditQueuedDraft: () => void;
   onDeleteQueuedDraft: () => void;
@@ -224,6 +226,7 @@ export default function ChatComposer({
   onCancelEditMessage,
   scheduledMessages,
   onScheduleMessage,
+  onLoadScheduleTriggerTimes,
   onCancelScheduledMessage,
   onEditQueuedDraft,
   onDeleteQueuedDraft,
@@ -640,6 +643,7 @@ export default function ChatComposer({
             <ScheduleMessagePopover
               disabled={!input.trim()}
               onSchedule={onScheduleMessage}
+              onLoadTriggerTimes={onLoadScheduleTriggerTimes}
             />
 
             <ComposerModelMenu

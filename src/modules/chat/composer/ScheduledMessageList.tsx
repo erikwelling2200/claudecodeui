@@ -3,6 +3,12 @@ import { AlertTriangle, Clock, X } from 'lucide-react';
 
 import type { ScheduledMessage } from '@/shared/types';
 
+const PENDING_KEYS: Record<ScheduledMessage['trigger'], string> = {
+  time: 'schedule.pending',
+  cache_expiry: 'schedule.pendingCacheExpiry',
+  usage_reset: 'schedule.pendingUsageReset',
+};
+
 type ScheduledMessageListProps = {
   scheduledMessages: ScheduledMessage[];
   onCancel: (id: string) => void;
@@ -49,7 +55,7 @@ export function ScheduledMessageList({ scheduledMessages, onCancel }: ScheduledM
               <p className="text-[11px] text-muted-foreground">
                 {isFailed
                   ? t('schedule.failed', { reason: message.failureReason ?? '' })
-                  : t('schedule.pending', { when: new Date(message.scheduledFor).toLocaleString() })}
+                  : t(PENDING_KEYS[message.trigger] ?? 'schedule.pending', { when: new Date(message.scheduledFor).toLocaleString() })}
               </p>
               <p className="mt-0.5 truncate text-foreground">{message.content}</p>
             </div>

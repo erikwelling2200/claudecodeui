@@ -29,6 +29,7 @@ function scheduledMessage(status: ScheduledMessage['status'], content = 'run the
     content,
     options: {},
     scheduledFor: '2026-10-19T17:22:00.000Z',
+    trigger: 'time',
     status,
     failureReason: status === 'failed' ? 'provider exploded' : null,
     createdAt: '2026-10-19T17:21:15.000Z',

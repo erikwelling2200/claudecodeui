@@ -412,7 +412,11 @@
       "480": "In 8 hours",
       "1440": "Tomorrow"
     },
+    "beforeCacheExpires": "Before the cache expires",
+    "afterUsageResets": "After session usage resets",
     "pending": "Scheduled for {{when}}",
+    "pendingCacheExpiry": "Before the cache expires, {{when}}",
+    "pendingUsageReset": "After session usage resets, {{when}}",
     "failed": "Not sent — {{reason}}",
     "cancel": "Cancel scheduled message",
     "dismiss": "Dismiss failure notice"
