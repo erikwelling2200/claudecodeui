@@ -306,8 +306,9 @@ export function useChatComposerState({
   // vanishes from a multi-file pick.
   const [attachmentRejections, setAttachmentRejections] = useState<AttachmentRejection[]>([]);
   const [isTextareaExpanded, setIsTextareaExpanded] = useState(false);
-  // Applies to the next chat this composer creates; the server stores it on that session.
-  const [noContext, setNoContext] = useState(false);
+  // The project whose next new chat starts without context, so the switch is off in every other project.
+  // The server stores the choice on the session it creates.
+  const [noContextProjectId, setNoContextProjectId] = useState<string | null>(null);
   const [commandModalPayload, setCommandModalPayload] = useState<CommandModalPayload | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -323,6 +324,10 @@ export function useChatComposerState({
   >(null);
   const inputValueRef = useRef(input);
   const selectedProjectId = selectedProject?.projectId;
+  const noContext = noContextProjectId !== null && noContextProjectId === selectedProjectId;
+  const setNoContext = useCallback((enabled: boolean) => {
+    setNoContextProjectId(enabled ? selectedProjectId ?? null : null);
+  }, [selectedProjectId]);
   // Prefer the stable backend-allocated id (selectedSession.id) but fall back
   // to currentSessionId for a just-established session that hasn't been
   // handed back to the parent's `selectedSession` prop yet.
@@ -1265,7 +1270,7 @@ export function useChatComposerState({
           return;
         }
 
-        setNoContext(false);
+        setNoContextProjectId(null);
         // Before the navigation below, which reads the new chat's mode from its own key.
         writeSessionPermissionMode(targetSessionId, resolvePermissionModeForProvider(provider, permissionMode));
         onSessionEstablished?.(targetSessionId, {
@@ -1857,7 +1862,7 @@ export function useChatComposerState({
       return;
     }
 
-    setNoContext(false);
+    setNoContextProjectId(null);
     const options = buildSendOptions('');
     setRemoteControlWanted(sessionId, true);
     if (typeof options.permissionMode === 'string') {

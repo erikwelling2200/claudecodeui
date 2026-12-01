@@ -586,6 +586,8 @@ function ChatInterface({
               isTaskMasterInstalled={isTaskMasterInstalled}
               onShowAllTasks={onShowAllTasks}
               setInput={setInput}
+              noContext={provider === 'claude' && !remoteControlSessionId ? noContext : null}
+              onNoContextChange={setNoContext}
               isLoadingMoreMessages={isLoadingMoreMessages}
               hasMoreMessages={hasMoreMessages}
               totalMessages={totalMessages}
@@ -669,8 +671,6 @@ function ChatInterface({
           onScheduleMessage={handleScheduleMessage}
           onCancelScheduledMessage={cancelScheduledMessage}
           onToggleCommandMenu={handleToggleCommandMenu}
-          noContext={provider === 'claude' && !remoteControlSessionId ? noContext : null}
-          onToggleNoContext={() => setNoContext((previous) => !previous)}
           remoteControl={provider === 'claude' ? remoteControl : null}
           onToggleRemoteControl={handleToggleRemoteControl}
           cacheKeepalive={cacheKeepalive}
