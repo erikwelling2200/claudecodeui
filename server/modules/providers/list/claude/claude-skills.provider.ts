@@ -136,6 +136,16 @@ export class ClaudeSkillsProvider extends SkillsProvider {
         continue;
       }
 
+      // Every version the cache still holds ships the same skills; the first folder read wins per command.
+      const seenCommands = new Set<string>();
+      const addUnseen = (pluginSkills: ProviderSkill[]) => {
+        for (const skill of pluginSkills) {
+          if (seenCommands.has(skill.command)) continue;
+          seenCommands.add(skill.command);
+          skills.push(skill);
+        }
+      };
+
       for (const install of installs) {
         const installRecord = readObjectRecord(install);
         const installPath = readOptionalString(installRecord?.installPath);
@@ -144,8 +154,14 @@ export class ClaudeSkillsProvider extends SkillsProvider {
         }
 
         // Claude's installed path points at one version folder; the usable
-        // plugin payloads live in the direct child folders beside it.
-        const pluginFolders = await listChildDirectories(path.dirname(installPath));
+        // plugin payloads live in the direct child folders beside it. The
+        // installed version is read first and the rest newest first, so a
+        // skill every version ships is listed once, from the newest copy.
+        const installFolder = path.resolve(installPath);
+        const pluginFolders = (await listChildDirectories(path.dirname(installPath))).sort((left, right) => (
+          Number(path.resolve(right) === installFolder) - Number(path.resolve(left) === installFolder)
+          || path.basename(right).localeCompare(path.basename(left), undefined, { numeric: true })
+        ));
         for (const pluginFolder of pluginFolders) {
           const pluginFolderKey = `${pluginId}:${path.resolve(pluginFolder)}`;
           if (visitedPluginFolders.has(pluginFolderKey)) {
@@ -164,9 +180,7 @@ export class ClaudeSkillsProvider extends SkillsProvider {
           // its commands are in a format this reader does not take.
           const commandsPath = path.join(pluginFolder, 'commands');
           if (await pathExistsAsDirectory(commandsPath)) {
-            skills.push(
-              ...(await this.listPluginCommandSkills(commandsPath, pluginId, pluginName)),
-            );
+            addUnseen(await this.listPluginCommandSkills(commandsPath, pluginId, pluginName));
           }
 
           const skillsPath = path.join(pluginFolder, 'skills');
@@ -174,9 +188,7 @@ export class ClaudeSkillsProvider extends SkillsProvider {
             continue;
           }
 
-          skills.push(
-            ...(await this.listPluginSkillMarkdowns(pluginFolder, pluginId, pluginName)),
-          );
+          addUnseen(await this.listPluginSkillMarkdowns(pluginFolder, pluginId, pluginName));
         }
       }
     }
