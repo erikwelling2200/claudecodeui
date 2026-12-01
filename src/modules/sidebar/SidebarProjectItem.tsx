@@ -1,8 +1,8 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Edit3, Eye, EyeOff, FolderCog, Star, Trash2, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
-import { Button } from '@/shared/ui';
+import { ActionMenu, Button } from '@/shared/ui';
 import { cn, getProjectFolderPaths } from '@/shared/utils';
 import type { LLMProvider, MCPServerStatus, Project, ProjectSession, SessionWithProvider, SidebarSessionSelection } from '@/shared/types';
 import { getTaskIndicatorStatus } from '@/modules/sidebar/utils/sidebarProjectFormatting';
@@ -163,6 +163,7 @@ function SidebarProjectItem({
   }, [isEditing]);
 
   const isCompact = useCompactSidebar();
+  const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null);
 
   const toggleProject = () => onToggleProject(project.projectId);
   const toggleStarProject = () => onToggleStarProject(project.projectId);
@@ -354,6 +355,7 @@ function SidebarProjectItem({
         )}
 
         {!isCompact && (
+        <div ref={setRowElement}>
         <Button
           variant="ghost"
           className={cn(
@@ -502,16 +504,8 @@ function SidebarProjectItem({
                 >
                   <FolderCog className="h-3 w-3" />
                 </div>
-                <div
-                  className="touch:opacity-100 flex h-6 w-6 cursor-pointer items-center justify-center rounded opacity-0 transition-all duration-200 hover:bg-red-50 group-hover:opacity-100 dark:hover:bg-red-900/20"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onDeleteProject(project);
-                  }}
-                  title={t('tooltips.deleteProject')}
-                >
-                  <Trash2 className="h-3 w-3 text-red-600 dark:text-red-400" />
-                </div>
+                {/* Holds the slot delete used to take, so the buttons stay put and keep their distance from the chevron. */}
+                <div className="h-6 w-6" aria-hidden />
                 {isExpanded ? (
                   <ChevronDown className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-foreground" />
                 ) : (
@@ -521,6 +515,59 @@ function SidebarProjectItem({
             )}
           </div>
         </Button>
+        <ActionMenu
+          label="Project options"
+          ariaLabel={`Project options for ${project.displayName}`}
+          items={[
+            {
+              key: 'rename',
+              label: t('tooltips.renameProject'),
+              icon: Edit3,
+              onSelect: () => onStartEditingProject(project),
+            },
+            {
+              key: 'star',
+              label: isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites'),
+              icon: Star,
+              onSelect: toggleStarProject,
+            },
+            {
+              key: 'hide',
+              label: hiddenToggleTitle,
+              icon: HiddenToggleIcon,
+              onSelect: toggleHiddenProject,
+            },
+            {
+              key: 'settings',
+              label: t('tooltips.editProject'),
+              icon: FolderCog,
+              onSelect: () => onEditProjectSettings(project),
+            },
+            {
+              key: 'delete',
+              label: t('tooltips.deleteProject'),
+              icon: Trash2,
+              isDanger: true,
+              showDividerBefore: true,
+              onSelect: () => onDeleteProject(project),
+            },
+          ]}
+          portal
+          hideTrigger
+          contextMenuTarget={isEditing ? null : rowElement}
+          menuClassName="w-[260px] rounded-xl p-1.5 shadow-xl"
+          header={(
+            <div className="mb-1 border-b border-border px-3 py-2">
+              <p className="truncate text-xs font-medium text-foreground" title={project.displayName}>
+                {project.displayName}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={projectFoldersTitle}>
+                {project.fullPath}
+              </p>
+            </div>
+          )}
+        />
+        </div>
         )}
       </div>
 
