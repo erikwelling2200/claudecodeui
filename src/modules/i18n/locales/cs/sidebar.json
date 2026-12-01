@@ -39,7 +39,7 @@
     "hideSidebar": "Skrýt postranní panel",
     "createProject": "Vytvořit nový projekt",
     "refresh": "Obnovit projekty a relace (Ctrl+R)",
-    "renameProject": "Přejmenovat projekt (F2)",
+    "renameProject": "Přejmenovat projekt",
     "deleteProject": "Odstranit projekt z postranního panelu (Delete)",
     "addToFavorites": "Přidat do oblíbených",
     "removeFromFavorites": "Odstranit z oblíbených",
