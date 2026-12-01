@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 
+import { useCallback, useEffect } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { test, vi } from 'vitest';
 
-import type { CodeEditorFile } from '@/shared/types';
+import type { CodeEditorFile, Project } from '@/shared/types';
 
 /**
  * Regression guard for #870: `EditorSidebar` used to return a different root
@@ -12,7 +13,8 @@ import type { CodeEditorFile } from '@/shared/types';
  * threw the unsaved buffer away without asking — reachable from the editor's
  * own pop-out button, from a container too narrow to split, and from the mobile
  * breakpoint. There is one editor element in one tree position now; only the
- * wrappers around it change.
+ * wrappers around it change. Moving a tab into an editor window moves its
+ * container element, which keeps the tree as well.
  */
 
 const readFile = vi.fn(async () => ({ ok: true, json: async () => ({ content: 'hello' }) }));
@@ -42,11 +44,12 @@ vi.mock('@uiw/react-codemirror', () => {
   return { default: CodeMirrorStub };
 });
 
-// The header's open-in-modal button; absent wherever the editor already floats.
-const OPEN_IN_MODAL = 'Open in modal';
-const hasOpenInModal = () => screen.queryByTitle(OPEN_IN_MODAL) !== null;
+// The header's open-in-window button; absent on mobile.
+const OPEN_IN_WINDOW = 'Open in new window';
+const hasOpenInWindow = () => screen.queryByTitle(OPEN_IN_WINDOW) !== null;
 
 const { default: EditorSidebar } = await import('@/modules/code-editor/EditorSidebar');
+const { useEditorSidebar } = await import('@/modules/code-editor/hooks/useEditorSidebar');
 
 const file: CodeEditorFile = { name: 'a.txt', path: '/repo/a.txt', projectId: 'p1' };
 
@@ -71,8 +74,10 @@ const onUnsavedChangesChange = vi.fn();
 const sidebar = (isMobile: boolean, editorHidden = false) => (
   <div>
     <EditorSidebar
-      tabs={[{ key: 'p1|/repo/a.txt', file, gotoTarget: null }]}
-      activeTabKey="p1|/repo/a.txt"
+      tabs={[{ key: 'p1|/repo/a.txt', file, gotoTarget: null, windowId: 'main' }]}
+      activeTabKeys={{ main: 'p1|/repo/a.txt' }}
+      windowIds={[]}
+      windowFocusRequest={null}
       dirtyTabKeys={new Set()}
       isMobile={isMobile}
       editorExpanded={false}
@@ -82,6 +87,8 @@ const sidebar = (isMobile: boolean, editorHidden = false) => (
       onResizeStart={() => undefined}
       onActivateTab={() => undefined}
       onCloseTab={() => undefined}
+      onMoveTab={() => undefined}
+      onWindowClosed={() => undefined}
       onToggleEditorExpand={() => undefined}
       onUnsavedChangesChange={onUnsavedChangesChange}
       projectPath="/repo"
@@ -115,23 +122,90 @@ const assertBufferSurvived = () => {
   assert.deepEqual(onUnsavedChangesChange.mock.calls.at(-1), ['p1|/repo/a.txt', true]);
 };
 
-test('the pop-out button keeps the unsaved buffer and the dirty dot', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  const { container, editor } = await renderSidebar();
-  assert.ok(isDocked());
+// The real tab state, so moving a tab between windows goes through useEditorSidebar.
+function StatefulSidebar() {
+  const editor = useEditorSidebar({ selectedProject: { projectId: 'p1', path: '/repo' } as Project, isMobile: false });
+  const { handleFileOpen, handleUnsavedChangesChange } = editor;
+  useEffect(() => {
+    handleFileOpen('/repo/a.txt');
+  }, [handleFileOpen]);
+  // Stable, as the real owner's is: a new callback per render would re-run the editor's report effect forever.
+  const reportUnsavedChanges = useCallback((tabKey: string, dirty: boolean) => {
+    handleUnsavedChangesChange(tabKey, dirty);
+    onUnsavedChangesChange(tabKey, dirty);
+  }, [handleUnsavedChangesChange]);
+  return (
+    <div>
+      <EditorSidebar
+        tabs={editor.tabs}
+        activeTabKeys={editor.activeTabKeys}
+        windowIds={editor.windowIds}
+        windowFocusRequest={editor.windowFocusRequest}
+        dirtyTabKeys={editor.dirtyTabKeys}
+        isMobile={false}
+        editorExpanded={editor.editorExpanded}
+        editorHidden={editor.editorHidden}
+        editorWidth={600}
+        resizeHandleRef={editor.resizeHandleRef}
+        onResizeStart={editor.handleResizeStart}
+        onActivateTab={editor.handleActivateTab}
+        onCloseTab={editor.handleCloseTab}
+        onMoveTab={editor.handleMoveTab}
+        onWindowClosed={editor.handleWindowClosed}
+        onToggleEditorExpand={editor.handleToggleEditorExpand}
+        onUnsavedChangesChange={reportUnsavedChanges}
+        projectPath="/repo"
+      />
+    </div>
+  );
+}
 
+// An iframe stands in for the popup: a real second window and document, which the editor window page would be.
+const createFakeEditorWindow = () => {
+  const frame = document.createElement('iframe');
+  document.body.appendChild(frame);
+  const editorWindow = frame.contentWindow as Window;
+  editorWindow.document.body.innerHTML = '<div id="root"></div>';
+  return editorWindow;
+};
+
+test('open in new window moves the tab there with its unsaved buffer, and back again', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const editorWindow = createFakeEditorWindow();
+  let windowName = '';
+  vi.spyOn(window, 'open').mockImplementation((_url, name) => {
+    windowName = String(name);
+    return editorWindow;
+  });
+
+  render(<StatefulSidebar />);
+  const editor = await screen.findByTestId<HTMLTextAreaElement>('editor');
+  await waitFor(() => assert.equal(editor.value, 'hello'));
   typeInto(editor, 'hello edited');
 
-  fireEvent.click(screen.getByTitle(OPEN_IN_MODAL));
+  fireEvent.click(screen.getByTitle(OPEN_IN_WINDOW));
+  assert.match(windowName, /^cloudcli-editor-/);
+  // The editor window page announces itself once loaded.
+  act(() => {
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'cloudcli:editor-window', id: windowName },
+      origin: window.location.origin,
+      source: editorWindow,
+    }));
+  });
 
-  await waitFor(() => assert.ok(isFloating(container)));
-  assert.equal(isDocked(), false);
+  await waitFor(() => assert.ok(editorWindow.document.querySelector('[data-testid="editor"]')));
+  const movedEditor = editorWindow.document.querySelector<HTMLTextAreaElement>('[data-testid="editor"]')!;
+  assert.equal(movedEditor, editor, 'the same element moved, nothing was remounted');
+  assert.equal(movedEditor.value, 'hello edited');
+  assert.equal(readFile.mock.calls.length, 1, 'the file was not re-read from disk');
+  assert.equal(isDocked(), false, 'the docked panel went with its last tab');
+  assert.equal(editorWindow.document.title, 'a.txt');
+
+  fireEvent.click(editorWindow.document.querySelector<HTMLElement>('[title="Move to main window"]')!);
+  await waitFor(() => assert.ok(isDocked()));
   assertBufferSurvived();
-  // The buffer was kept, so nothing had to be confirmed away.
   assert.equal(confirm.mock.calls.length, 0);
-  // Inside the modal the same header offers no way into the modal, and its fullscreen toggle now sizes the modal.
-  assert.equal(hasOpenInModal(), false);
-  assert.ok(screen.getByTitle('actions.fullscreen'));
 });
 
 test('a container too narrow to split pops the editor out without losing edits', async () => {
@@ -172,7 +246,7 @@ test('crossing the mobile breakpoint in both directions keeps the unsaved buffer
   await waitFor(() => assert.ok(isDocked()));
   assert.equal(isFloating(container), false);
   assertBufferSurvived();
-  assert.ok(hasOpenInModal());
+  assert.ok(hasOpenInWindow());
 
   assert.equal(confirm.mock.calls.length, 0);
 });
@@ -182,21 +256,23 @@ test('an editor opened on mobile is floating from the start', async () => {
 
   assert.ok(isFloating(container));
   assert.equal(isDocked(), false);
-  assert.equal(hasOpenInModal(), false);
+  assert.equal(hasOpenInWindow(), false);
 });
 
 test('the docked panel keeps one width whichever tab is active', async () => {
   containerWidth = 1400;
   const otherFile: CodeEditorFile = { name: 'b.txt', path: '/repo/b.txt', projectId: 'p1' };
   const tabs = [
-    { key: 'p1|/repo/a.txt', file, gotoTarget: null },
-    { key: 'p1|/repo/b.txt', file: otherFile, gotoTarget: null },
+    { key: 'p1|/repo/a.txt', file, gotoTarget: null, windowId: 'main' },
+    { key: 'p1|/repo/b.txt', file: otherFile, gotoTarget: null, windowId: 'main' },
   ];
   const renderWithActive = (activeTabKey: string) => (
     <div>
       <EditorSidebar
         tabs={tabs}
-        activeTabKey={activeTabKey}
+        activeTabKeys={{ main: activeTabKey }}
+        windowIds={[]}
+        windowFocusRequest={null}
         dirtyTabKeys={new Set()}
         isMobile={false}
         editorExpanded={false}
@@ -206,6 +282,8 @@ test('the docked panel keeps one width whichever tab is active', async () => {
         onResizeStart={() => undefined}
         onActivateTab={() => undefined}
         onCloseTab={() => undefined}
+        onMoveTab={() => undefined}
+        onWindowClosed={() => undefined}
         onToggleEditorExpand={() => undefined}
         onUnsavedChangesChange={() => undefined}
         projectPath="/repo"

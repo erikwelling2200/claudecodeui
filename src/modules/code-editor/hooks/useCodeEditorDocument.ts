@@ -10,6 +10,8 @@ type UseCodeEditorDocumentParams = {
   projectPath?: string;
   // Only the visible tab polls the disk; a tab that becomes visible checks at once.
   watchForExternalChanges?: boolean;
+  // The document the file is shown in; its visibility and focus decide when the disk is checked.
+  editorDocument?: Document;
 };
 
 const EXTERNAL_CHANGE_POLL_MS = 2000;
@@ -27,7 +29,7 @@ const getErrorMessage = (error: unknown) => {
 // after an undo) unless both sides of the comparison are normalised.
 const normalizeLineEndings = (text: string) => text.replace(/\r\n?/g, '\n');
 
-export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChanges = false }: UseCodeEditorDocumentParams) => {
+export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChanges = false, editorDocument = document }: UseCodeEditorDocumentParams) => {
   const [content, setContent] = useState('');
   // The text as last loaded from disk or written back by a save. The buffer is
   // compared against it to tell whether closing or switching files would
@@ -148,7 +150,7 @@ export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChang
     let checking = false;
 
     const checkDisk = async () => {
-      if (checking || document.hidden || savingRef.current || diskModifiedAtRef.current === null) return;
+      if (checking || editorDocument.hidden || savingRef.current || diskModifiedAtRef.current === null) return;
       checking = true;
       try {
         const stat = await readApiJson<{ modifiedAt: number }>(await api.statFile(fileProjectId, filePath, fileSessionId));
@@ -182,14 +184,15 @@ export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChang
 
     void checkDisk();
     const interval = window.setInterval(checkDisk, EXTERNAL_CHANGE_POLL_MS);
-    window.addEventListener('focus', checkDisk);
-    document.addEventListener('visibilitychange', checkDisk);
+    const editorWindow = editorDocument.defaultView ?? window;
+    editorWindow.addEventListener('focus', checkDisk);
+    editorDocument.addEventListener('visibilitychange', checkDisk);
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener('focus', checkDisk);
-      document.removeEventListener('visibilitychange', checkDisk);
+      editorWindow.removeEventListener('focus', checkDisk);
+      editorDocument.removeEventListener('visibilitychange', checkDisk);
     };
-  }, [fileProjectId, filePath, fileSessionId, loading, watchForExternalChanges]);
+  }, [editorDocument, fileProjectId, filePath, fileSessionId, loading, watchForExternalChanges]);
 
   // Both take the disk text the dialog was shown for. Keeping the editor leaves
   // the buffer unsaved, so saving it then overwrites the outside change.

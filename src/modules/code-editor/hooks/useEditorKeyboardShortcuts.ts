@@ -5,12 +5,15 @@ type UseEditorKeyboardShortcutsParams = {
   dependency: string;
   // False for an editor tab that is mounted but hidden, so only the visible one saves.
   enabled?: boolean;
+  // The document the editor is shown in, which is an editor window's once the tab moved there.
+  editorDocument?: Document;
 };
 
 export const useEditorKeyboardShortcuts = ({
   onSave,
   dependency,
   enabled = true,
+  editorDocument = document,
 }: UseEditorKeyboardShortcutsParams) => {
   useEffect(() => {
     if (!enabled) return undefined;
@@ -26,9 +29,9 @@ export const useEditorKeyboardShortcuts = ({
       }
     };
 
-    document.addEventListener('keydown', handleKeyDown);
+    editorDocument.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
+      editorDocument.removeEventListener('keydown', handleKeyDown);
     };
-  }, [dependency, enabled, onSave]);
+  }, [dependency, editorDocument, enabled, onSave]);
 };

@@ -84,7 +84,7 @@ test('rendered-text search counts what a view shows', () => {
 test('a read-only file gets find without replace', async () => {
   const pdf: CodeEditorFile = { name: 'manual.pdf', path: '/repo/manual.pdf', projectId: 'p1' };
   render(
-    <CodeEditorFrame file={pdf} tabStrip={null} isSidebar isExpanded={false} isFullscreen={false} onToggleExpand={null} onPopOut={null} onToggleFullscreen={() => undefined}>
+    <CodeEditorFrame file={pdf} tabStrip={null} isSidebar isExpanded={false} isFullscreen={false} onToggleExpand={null} onOpenInWindow={null} onMoveToMainWindow={null} onToggleFullscreen={() => undefined}>
       <p data-testid="page">Chapter one of the manual</p>
     </CodeEditorFrame>,
   );

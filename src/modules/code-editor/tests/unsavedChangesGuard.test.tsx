@@ -75,8 +75,10 @@ function SidebarHarness({ onCloseTab }: { onCloseTab: (tabKey: string) => void }
   );
   return (
     <EditorSidebar
-      tabs={[{ key: tabKey, file, gotoTarget: null }]}
-      activeTabKey={tabKey}
+      tabs={[{ key: tabKey, file, gotoTarget: null, windowId: 'main' }]}
+      activeTabKeys={{ main: tabKey }}
+      windowIds={[]}
+      windowFocusRequest={null}
       dirtyTabKeys={dirtyTabKeys}
       isMobile={false}
       editorExpanded={false}
@@ -86,6 +88,8 @@ function SidebarHarness({ onCloseTab }: { onCloseTab: (tabKey: string) => void }
       onResizeStart={() => undefined}
       onActivateTab={() => undefined}
       onCloseTab={onCloseTab}
+      onMoveTab={() => undefined}
+      onWindowClosed={() => undefined}
       onToggleEditorExpand={() => undefined}
       onUnsavedChangesChange={handleUnsavedChangesChange}
       projectPath="/repo"

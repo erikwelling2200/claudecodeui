@@ -96,13 +96,15 @@ type DialogContentProps = {
   onPointerDownOutside?: () => void;
   wrapperClassName?: string;
   animationClassName?: string;
+  // The document to open in, for content shown in another browser window; the page's own by default.
+  ownerDocument?: Document;
 } & React.HTMLAttributes<HTMLDivElement>;
 
 const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Focus-trapped panel of Dialog, used by the chat, command-palette, sidebar and skills modules. */
 export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
-  ({ className, children, onEscapeKeyDown, onPointerDownOutside, wrapperClassName, animationClassName, ...props }, ref) => {
+  ({ className, children, onEscapeKeyDown, onPointerDownOutside, wrapperClassName, animationClassName, ownerDocument = document, ...props }, ref) => {
     const { open, onOpenChange, triggerRef } = useDialog();
     const contentRef = React.useRef<HTMLDivElement | null>(null);
     const previousFocusRef = React.useRef<HTMLElement | null>(null);
@@ -110,14 +112,14 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
     // Save the element that had focus before opening, restore on close
     React.useEffect(() => {
       if (open) {
-        previousFocusRef.current = document.activeElement as HTMLElement;
+        previousFocusRef.current = ownerDocument.activeElement as HTMLElement;
       } else if (previousFocusRef.current) {
         // Prefer the trigger, fall back to whatever was focused before
         const restoreTarget = triggerRef.current || previousFocusRef.current;
         restoreTarget?.focus();
         previousFocusRef.current = null;
       }
-    }, [open, triggerRef]);
+    }, [open, ownerDocument, triggerRef]);
 
     React.useEffect(() => {
       if (!open) return;
@@ -140,27 +142,27 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
           const first = focusable[0];
           const last = focusable[focusable.length - 1];
 
-          if (e.shiftKey && document.activeElement === first) {
+          if (e.shiftKey && ownerDocument.activeElement === first) {
             e.preventDefault();
             last.focus();
-          } else if (!e.shiftKey && document.activeElement === last) {
+          } else if (!e.shiftKey && ownerDocument.activeElement === last) {
             e.preventDefault();
             first.focus();
           }
         }
       };
 
-      document.addEventListener('keydown', handleKeyDown, true);
+      ownerDocument.addEventListener('keydown', handleKeyDown, true);
 
       // Prevent body scroll
-      const prev = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+      const prev = ownerDocument.body.style.overflow;
+      ownerDocument.body.style.overflow = 'hidden';
 
       return () => {
-        document.removeEventListener('keydown', handleKeyDown, true);
-        document.body.style.overflow = prev;
+        ownerDocument.removeEventListener('keydown', handleKeyDown, true);
+        ownerDocument.body.style.overflow = prev;
       };
-    }, [open, onOpenChange, onEscapeKeyDown]);
+    }, [open, onOpenChange, onEscapeKeyDown, ownerDocument]);
 
     // Auto-focus first focusable element on open
     React.useEffect(() => {
@@ -206,7 +208,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
           {children}
         </div>
       </div>,
-      document.body
+      ownerDocument.body
     );
   }
 );
