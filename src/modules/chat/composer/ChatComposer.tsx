@@ -10,7 +10,7 @@ import type {
   RefObject,
   TouchEvent,
 } from 'react';
-import { PaperclipIcon, SlashIcon,Loader2, ArrowUpIcon, PencilIcon, RadioTowerIcon, ExternalLinkIcon, BrainIcon, FlameIcon, FlameKindlingIcon } from 'lucide-react';
+import { PaperclipIcon, SlashIcon,Loader2, ArrowUpIcon, PencilIcon, RadioTowerIcon, ExternalLinkIcon, EraserIcon, BrainIcon, FlameIcon, FlameKindlingIcon } from 'lucide-react';
 
 import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceAvailable } from '@/modules/chat/hooks/useVoiceAvailable';
@@ -81,6 +81,9 @@ type ChatComposerProps = {
   /** Absent where the provider cannot compact a conversation. */
   onCompactConversation?: () => void;
   onToggleCommandMenu: () => void;
+  /** Null hides the toggle: only a Claude chat that has not started yet can run without context. */
+  noContext: boolean | null;
+  onToggleNoContext: () => void;
   /** Null when the provider has no Remote Control. */
   remoteControl: RemoteControlStatus | null;
   onToggleRemoteControl: () => void;
@@ -201,6 +204,8 @@ export default function ChatComposer({
   onShowTokenUsage,
   onCompactConversation,
   onToggleCommandMenu,
+  noContext,
+  onToggleNoContext,
   remoteControl,
   onToggleRemoteControl,
   cacheKeepalive,
@@ -569,6 +574,18 @@ export default function ChatComposer({
                 className={expandThinking ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
               >
                 <BrainIcon />
+              </PromptInputButton>
+            )}
+
+            {noContext !== null && (
+              <PromptInputButton
+                tooltip={{ content: noContext ? t('input.noContextOn') : t('input.noContextOff') }}
+                onClick={onToggleNoContext}
+                aria-label={t('input.noContext')}
+                aria-pressed={noContext}
+                className={noContext ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
+              >
+                <EraserIcon />
               </PromptInputButton>
             )}
 

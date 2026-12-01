@@ -570,6 +570,7 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     resumeAnchorId,
     resumeFromScratch,
     billing,
+    noContext,
   } = options;
 
   const sdkOptions: AnyRecord = {};
@@ -632,7 +633,8 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     preset: 'claude_code'
   };
 
-  sdkOptions.settingSources = ['project', 'user', 'local'];
+  // A no-context chat reads no CLAUDE.md, settings file, hook or plugin.
+  sdkOptions.settingSources = noContext ? [] : ['project', 'user', 'local'];
 
   // The SDK resumes with the provider-native session id, never the app id.
   // `resumeFromScratch` is set when the very first prompt of a conversation was

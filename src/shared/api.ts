@@ -545,6 +545,8 @@ export const api = {
       provider: string;
       projectPath: string;
       initialMessage?: unknown;
+      /** Starts the chat without CLAUDE.md, settings, hooks or appended instructions. */
+      noContext?: boolean;
     }) => post('/api/providers/sessions', payload),
     sessionMessages: (
       sessionId: string,

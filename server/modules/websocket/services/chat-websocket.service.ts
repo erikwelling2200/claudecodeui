@@ -399,8 +399,9 @@ async function dispatchRun(
   // first message also restarts from scratch, but the chat already had its first turn.
   const isFirstMessage = !session.provider_session_id && !extraRuntimeOptions.resumeFromScratch;
   const content = typeof data.content === 'string' ? data.content : '';
-  const command = chatToolsService.appendToPrompt(content, isFirstMessage, session.parent_session_id);
-  const followUpInstruction = chatToolsService.followUpForSlashCommand(content, isFirstMessage, session.parent_session_id);
+  const noContext = Boolean(session.no_context);
+  const command = noContext ? content : chatToolsService.appendToPrompt(content, isFirstMessage, session.parent_session_id);
+  const followUpInstruction = noContext ? null : chatToolsService.followUpForSlashCommand(content, isFirstMessage, session.parent_session_id);
 
   // Record what this turn runs with so reopening the session later restores the
   // same model and reasoning effort, and so the resume path has a
@@ -441,6 +442,7 @@ async function dispatchRun(
     additionalDirectories,
     // The recorded choice also covers turns no composer sent, such as a thread's first turn.
     remoteControl: clientOptions.remoteControl === true || Boolean(session.remote_control),
+    noContext,
     ...(followUpInstruction ? { followUpInstruction } : {}),
   };
 

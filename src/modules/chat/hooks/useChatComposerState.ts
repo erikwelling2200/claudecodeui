@@ -290,6 +290,8 @@ export function useChatComposerState({
   // vanishes from a multi-file pick.
   const [attachmentRejections, setAttachmentRejections] = useState<AttachmentRejection[]>([]);
   const [isTextareaExpanded, setIsTextareaExpanded] = useState(false);
+  // Applies to the next chat this composer creates; the server stores it on that session.
+  const [noContext, setNoContext] = useState(false);
   const [commandModalPayload, setCommandModalPayload] = useState<CommandModalPayload | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -1098,6 +1100,7 @@ export function useChatComposerState({
             provider,
             projectPath: resolvedProjectPath,
             initialMessage: messageContent,
+            noContext: provider === 'claude' && noContext,
           });
           if (!response.ok) {
             throw new Error(`Failed to create session (${response.status})`);
@@ -1132,6 +1135,7 @@ export function useChatComposerState({
           return;
         }
 
+        setNoContext(false);
         // Before the navigation below, which reads the new chat's mode from its own key.
         writeSessionPermissionMode(targetSessionId, resolvePermissionModeForProvider(provider, permissionMode));
         onSessionEstablished?.(targetSessionId, {
@@ -1247,6 +1251,7 @@ export function useChatComposerState({
       steerSessionId,
       executeCommand,
       isLoading,
+      noContext,
       onSessionProcessing,
       onSessionEstablished,
       permissionMode,
@@ -1721,6 +1726,7 @@ export function useChatComposerState({
         provider,
         projectPath: selectedProject.fullPath || selectedProject.path || '',
         initialMessage: '',
+        noContext,
       });
       if (!response.ok) {
         throw new Error(`Failed to create session (${response.status})`);
@@ -1740,6 +1746,7 @@ export function useChatComposerState({
       return;
     }
 
+    setNoContext(false);
     const options = buildSendOptions('');
     setRemoteControlWanted(sessionId, true);
     if (typeof options.permissionMode === 'string') {
@@ -1747,10 +1754,12 @@ export function useChatComposerState({
     }
     onSessionEstablished?.(sessionId, { provider, project: selectedProject, summary: sessionName });
     sendMessage({ type: 'chat.start-remote-control', sessionId, options: { ...options, remoteControl: true } });
-  }, [addMessage, buildSendOptions, onSessionEstablished, provider, selectedProject, sendMessage]);
+  }, [addMessage, buildSendOptions, noContext, onSessionEstablished, provider, selectedProject, sendMessage]);
 
   return {
     startRemoteControlChat,
+    noContext,
+    setNoContext,
     input,
     setInput,
     editingAnchorId,
