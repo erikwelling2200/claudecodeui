@@ -460,6 +460,12 @@ const addRemoteControlColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'remote_control', 'INTEGER NOT NULL DEFAULT 0');
 };
 
+/** Adds the `no_context` column that records whether a chat runs without CLAUDE.md, settings and appended instructions. */
+const addNoContextColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'no_context', 'INTEGER NOT NULL DEFAULT 0');
+};
+
 /** Adds the `cache_keepalive_until` column that records until when a chat's prompt cache is kept warm. */
 const addCacheKeepaliveColumn = (db: Database): void => {
   const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
@@ -668,6 +674,7 @@ export const runMigrations = (db: Database) => {
     addForkedFromSessionIdColumn(db);
     addParentSessionIdColumn(db);
     addRemoteControlColumn(db);
+    addNoContextColumn(db);
     addCacheKeepaliveColumn(db);
     addSessionIsStarredColumn(db);
     addSessionPermissionModeColumn(db);

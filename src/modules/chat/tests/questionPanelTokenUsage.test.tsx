@@ -48,6 +48,8 @@ const props = (overrides: Partial<Props>): Props => ({
   canAbortSession: false,
   pendingSteers: [],
   primaryOnlyFolderName: null,
+  noContext: null,
+  onToggleNoContext: () => undefined,
   remoteControl: null,
   cacheKeepalive: null,
   onToggleCacheKeepalive: () => undefined,

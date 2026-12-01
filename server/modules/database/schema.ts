@@ -171,6 +171,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- 1 while the user wants Remote Control on for this chat. Its threads follow
     -- it, including threads started after it was turned on.
     remote_control INTEGER NOT NULL DEFAULT 0,
+    -- 1 for a chat started without context: no CLAUDE.md, settings, hooks or
+    -- plugins, and none of the app's appended instructions. Forks keep it.
+    no_context INTEGER NOT NULL DEFAULT 0,
     -- Until when the chat's prompt cache is kept warm by pings, NULL while that
     -- is off. Every turn of the chat moves it forward.
     cache_keepalive_until TEXT,

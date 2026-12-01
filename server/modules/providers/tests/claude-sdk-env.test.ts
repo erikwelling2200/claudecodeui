@@ -44,3 +44,8 @@ test('a single-folder project sets no additionalDirectories', () => {
   assert.equal(mapCliOptionsToSDK({ cwd: '/workspace/primary', additionalDirectories: [] }).additionalDirectories, undefined);
   assert.equal(mapCliOptionsToSDK({ cwd: '/workspace/primary' }).additionalDirectories, undefined);
 });
+
+test('a no-context chat loads no CLAUDE.md, settings or hooks', () => {
+  assert.deepEqual(mapCliOptionsToSDK({ noContext: true }).settingSources, []);
+  assert.deepEqual(mapCliOptionsToSDK({}).settingSources, ['project', 'user', 'local']);
+});
