@@ -14,6 +14,7 @@ import {
   rescheduleCacheExpiryMessages,
   runDispatchPass,
 } from '@/modules/scheduled-messages/services/scheduled-message-dispatcher.service.js';
+import { closeLimitContinue, initializeLimitContinue } from '@/modules/scheduled-messages/services/limit-continue.service.js';
 import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
 import { chatRunRegistry, connectedClients } from '@/modules/websocket/index.js';
 
@@ -949,5 +950,31 @@ test('a session\'s next due message stays pending while its earlier send is goin
     // The earlier pass sends it right after the first, not a poll later.
     assert.deepEqual(started, ['first', 'second']);
     assert.equal(await dispatchDueScheduledMessages(runtime), 0);
+  });
+});
+
+test('a chat stopped by a plan limit that nothing else can take is continued once that limit resets', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    const resetsAt = Date.now() + 60 * 60_000;
+    let emit: ((event: { type: 'limit-hit' | 'subscription-back'; sessionId: string; accountId: string }) => void) | undefined;
+    const billing = {
+      onSwitch: (listener: typeof emit) => { emit = listener; return () => { emit = undefined; }; },
+      resolve: () => ({ mode: 'subscription', account: { id: 'login', label: 'Claude login', token: null } }),
+      currentLimit: () => ({ kind: 'five_hour', resetsAt }),
+    } as never;
+
+    initializeLimitContinue(createRuntime([]), billing);
+    try {
+      emit?.({ type: 'limit-hit', sessionId: SESSION_ID, accountId: 'login' });
+      emit?.({ type: 'limit-hit', sessionId: SESSION_ID, accountId: 'login' });
+    } finally {
+      closeLimitContinue();
+    }
+
+    const scheduled = scheduledMessagesService.listForSession(userId, SESSION_ID);
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].content, 'continue');
+    assert.equal(scheduled[0].status, 'pending');
+    assert.equal(new Date(scheduled[0].scheduledFor).getTime(), resetsAt + 60_000);
   });
 });

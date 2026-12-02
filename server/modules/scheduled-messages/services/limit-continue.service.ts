@@ -1,4 +1,5 @@
-import { sessionsDb, userDb } from '@/modules/database/index.js';
+import { scheduledMessagesDb, sessionsDb, userDb } from '@/modules/database/index.js';
+import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
 import { claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
 import type { ClaudeBillingSwitchEvent } from '@/modules/usage/index.js';
 import { chatRunRegistry, onRunSettled, runDetachedChatTurn } from '@/modules/websocket/index.js';
@@ -9,8 +10,10 @@ const CONTINUE_MESSAGE = 'continue';
 const RETRY_GUARD_MS = 2 * 60_000;
 // A limit hit in a turn the CLI started itself has no run whose settling would send the continue.
 const SETTLE_FALLBACK_MS = 5_000;
+// A continue at the reset waits this long past it, so it lands in the new window.
+const RESET_GRACE_MS = 60_000;
 
-type BillingSwitches = Pick<typeof claudeBilling, 'onSwitch' | 'resolve'>;
+type BillingSwitches = Pick<typeof claudeBilling, 'onSwitch' | 'resolve' | 'currentLimit'>;
 
 let unsubscribeSwitch: (() => void) | null = null;
 let unsubscribeSettled: (() => void) | null = null;
@@ -41,6 +44,29 @@ async function sendContinue(sessionId: string, target: string, runtime: Provider
 }
 
 /**
+ * Schedules `continue` in the chat for just after `resetsAt`, as an ordinary scheduled message, so it survives a
+ * server restart and shows in the composer, where the user can cancel it. A chat that already has one pending keeps it.
+ */
+function scheduleContinueAtReset(sessionId: string, resetsAt: number): void {
+  const session = sessionsDb.getSessionById(sessionId);
+  const userId = Number(userDb.getFirstUser()?.id);
+  if (!session || !userId) return;
+  const pending = scheduledMessagesDb.listForSession(userId, sessionId).some((row) => row.status === 'pending' && row.content === CONTINUE_MESSAGE);
+  if (pending) return;
+  scheduledMessagesService.schedule({
+    userId,
+    sessionId,
+    content: CONTINUE_MESSAGE,
+    options: {
+      ...(session.model ? { model: session.model } : {}),
+      ...(session.effort ? { effort: session.effort } : {}),
+      ...(session.permission_mode ? { permissionMode: session.permission_mode } : {}),
+    },
+    scheduledFor: new Date(resetsAt + RESET_GRACE_MS).toISOString(),
+  });
+}
+
+/**
  * Moves chats between subscriptions and the API key without the user sending anything. A chat stopped by a plan's
  * limit is continued once its turn has settled, on the next subscription with room, or on the key when the user
  * armed it. A turn is interrupted and continued on a subscription earlier in the order once the runtime reports
@@ -56,7 +82,12 @@ export function initializeLimitContinue(runtime: ProviderRuntimeGateway, billing
 
   unsubscribeSwitch = billing.onSwitch((event: ClaudeBillingSwitchEvent) => {
     const target = claudeBillingAccountId(billing.resolve());
-    if (!target || target === event.accountId) return;
+    if (!target || target === event.accountId) {
+      // Nothing else can take the chat over, so it continues on the same plan once that plan's limit resets.
+      const resetsAt = event.type === 'limit-hit' ? billing.currentLimit(event.accountId)?.resetsAt : undefined;
+      if (resetsAt) scheduleContinueAtReset(event.sessionId, resetsAt);
+      return;
+    }
     if (event.type === 'subscription-back') {
       continueSoon(event.sessionId, target, true);
       return;
