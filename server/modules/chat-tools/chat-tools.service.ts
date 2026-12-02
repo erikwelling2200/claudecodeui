@@ -11,7 +11,7 @@ import { providerMcpService, providerRuntimeService, sessionPermissionModeServic
 import { broadcastRemoteControl, broadcastSessionUpserted, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { ChatToolsAppendMode, ChatToolsSettings, LiveMcpServerStatus, LLMProvider, ProviderMcpServer } from '@/shared/types.js';
-import { AGENT_SESSION_ID_ENV, AppError, appendPromptText, findServerRoot, getModuleDirectory, mayRegisterUserMcp, setAgentSessionEnvExtras } from '@/shared/utils.js';
+import { AGENT_SESSION_ID_ENV, AppError, appendPromptText, findServerRoot, getModuleDirectory, mayRegisterUserMcp, setAgentParentSessionResolver, setAgentSessionEnvExtras } from '@/shared/utils.js';
 
 const require = createRequire(import.meta.url);
 const moduleDirectory = getModuleDirectory(import.meta.url);
@@ -250,6 +250,7 @@ export const chatToolsService = {
   async ensureMcpRegistered(): Promise<void> {
     // The worktree-lock hook posts claims to this API from inside the CLI, with or without the MCP server registered.
     setAgentSessionEnvExtras(buildAgentApiEnv());
+    setAgentParentSessionResolver(sessionId => sessionsDb.getSessionById(sessionId)?.parent_session_id ?? null);
     if (!readSettings().renameToolEnabled) return;
     if (!mayRegisterUserMcp()) {
       console.log(`[ChatTools] CLOUDCLI_REGISTER_USER_MCP=false: leaving the ${MCP_SERVER_NAME} MCP entry to the main instance.`);
