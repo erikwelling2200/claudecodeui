@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 
 import '@/modules/i18n';
 import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
+import { sendFitsLiveTurn } from '@/modules/chat/utils/backgroundTasks';
 import { clearQueuedMessage, readQueuedMessage } from '@/shared/chatDrafts';
 import type * as ChatDrafts from '@/shared/chatDrafts';
 import type { BackgroundSendChoice, PermissionMode, Project, ProjectSession, SessionActivityMap } from '@/shared/types';
@@ -220,7 +221,7 @@ test('a session with nothing in the background sends without asking', async () =
 
 // The process that work runs under can take the next turn: the server reports
 // what it was launched with, and a send that fits goes into it.
-const liveTurn = { effort: 'medium', bypassPermissions: false, planMode: false, allowedTools: [], disallowedTools: [] };
+const liveTurn = { effort: 'medium', allowedTools: [], disallowedTools: [] };
 const withLiveTurn = (terms: typeof liveTurn): SessionActivityMap => new Map([[
   'session-1',
   { ...backgroundOnly.get('session-1')!, liveTurn: terms },
@@ -234,6 +235,13 @@ test('a session whose held process can take the turn sends without asking', asyn
   assert.equal(view.result.current.backgroundSendPrompt, null);
   assert.equal(sends().length, 1);
   assert.equal(appendQueuedMessage.mock.calls.length, 0, 'nothing is queued behind the work');
+});
+
+test('a held process takes a send in any permission mode', () => {
+  for (const permissionMode of ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'] as PermissionMode[]) {
+    assert.equal(sendFitsLiveTurn(liveTurn, { permissionMode, effort: 'medium' }), true, permissionMode);
+  }
+  assert.equal(sendFitsLiveTurn(liveTurn, { effort: 'medium', toolsSettings: { skipPermissions: true } }), true, 'skip permissions');
 });
 
 test('a send the held process cannot take still asks first', async () => {
