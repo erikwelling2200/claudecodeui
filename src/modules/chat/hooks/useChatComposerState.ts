@@ -52,6 +52,7 @@ import { readRemoteControlWanted, setRemoteControlWanted } from '@/modules/chat/
 import { writeSessionPermissionMode } from '@/modules/chat/utils/permissionModeStorage';
 
 const NO_PERMISSION_REQUESTS: PendingPermissionRequest[] = [];
+const NO_FILES: File[] = [];
 const NO_PERMISSION_MODES: PermissionMode[] = [];
 
 type UseChatComposerStateArgs = {
@@ -300,7 +301,9 @@ export function useChatComposerState({
     };
   });
   const input = inputState.value;
-  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  // Attached files per chat scope, like the text drafts. Browser File objects cannot be
+  // stored, so these live only as long as the page.
+  const [attachedFilesByScope, setAttachedFilesByScope] = useState<ReadonlyMap<string, File[]>>(() => new Map());
   // Files the latest attach attempt refused. They never become attachments, so
   // the composer lists them in their own notice; without it a refused file just
   // vanishes from a multi-file pick.
@@ -338,6 +341,46 @@ export function useChatComposerState({
   const draftScope = sessionKey ?? (selectedProjectId ? `project:${selectedProjectId}` : null);
   const draftScopeRef = useRef(draftScope);
   draftScopeRef.current = draftScope;
+  const attachedFiles = attachedFilesByScope.get(draftScope ?? '') ?? NO_FILES;
+
+  const updateAttachedFilesIn = useCallback((scope: string, next: SetStateAction<File[]>) => {
+    setAttachedFilesByScope((previous) => {
+      const current = previous.get(scope) ?? NO_FILES;
+      const files = typeof next === 'function' ? next(current) : next;
+      if (files === current) {
+        return previous;
+      }
+      const updated = new Map(previous);
+      if (files.length > 0) {
+        updated.set(scope, files);
+      } else {
+        updated.delete(scope);
+      }
+      return updated;
+    });
+  }, []);
+
+  // Acts on the chat open at call time, not at render time.
+  const setAttachedFiles = useCallback<Dispatch<SetStateAction<File[]>>>((next) => {
+    updateAttachedFilesIn(draftScopeRef.current ?? '', next);
+  }, [updateAttachedFilesIn]);
+
+  // A message that went out takes its files out of whichever chat holds them by now.
+  const removeAttachedFiles = useCallback((sent: File[]) => {
+    if (sent.length === 0) {
+      return;
+    }
+    setAttachedFilesByScope((previous) => {
+      const updated = new Map<string, File[]>();
+      for (const [scope, files] of previous) {
+        const kept = files.filter((file) => !sent.includes(file));
+        if (kept.length > 0) {
+          updated.set(scope, kept.length === files.length ? files : kept);
+        }
+      }
+      return updated;
+    });
+  }, []);
   // Composition is tracked on `window` in the capture phase rather than on the textarea, so a
   // composition that starts in one field and ends after focus moves still closes cleanly.
   const isComposingRef = useRef(false);
@@ -830,10 +873,8 @@ export function useChatComposerState({
     async (durableDraft: QueuedDraft, queuedSessionKey: string | null, { fromComposer = true } = {}) => {
       const queuedFromOpenComposer = fromComposer
         && (!queuedSessionKey || sessionKeyRef.current === queuedSessionKey);
-      // Attachments are not kept per chat: the queued ones leave even when another chat is
-      // open now, or a send from there would take them along.
       if (fromComposer) {
-        setAttachedFiles((files) => files.filter((file) => !durableDraft.attachments.includes(file)));
+        removeAttachedFiles(durableDraft.attachments);
       }
       if (queuedFromOpenComposer) {
         setInput('');
@@ -885,18 +926,16 @@ export function useChatComposerState({
           const withTypedSince = (typedSince: string) => (
             [durableDraft.content, typedSince].filter((part) => part.trim()).join('\n\n')
           );
+          // The message's files go back to the chat it was queued for, open or not.
+          updateAttachedFilesIn(queuedSessionKey, (current) => [...durableDraft.attachments, ...current]);
           if (sessionKeyRef.current === queuedSessionKey) {
             const restored = withTypedSince(inputValueRef.current);
             setInput(restored);
             inputValueRef.current = restored;
-            // The message's files come back with it, also after a switch away and back
-            // and for a refused steer: all were taken from this composer.
-            setAttachedFiles((current) => [...durableDraft.attachments, ...current]);
             if (draftScopeRef.current) {
               writeDraftText(draftScopeRef.current, restored);
             }
           } else {
-            // Browser files cannot follow it into a composer that is not open.
             writeDraftText(queuedSessionKey, withTypedSince(readDraftText(queuedSessionKey)));
           }
           return;
@@ -926,7 +965,7 @@ export function useChatComposerState({
           : queuedCard.attachments,
       }));
     },
-    [addMessage, recordSentMessage, resetCommandMenuState, setInput, t],
+    [addMessage, recordSentMessage, removeAttachedFiles, resetCommandMenuState, setInput, t, updateAttachedFilesIn],
   );
 
   // Empties the composer and its saved draft once a message has gone out. The upload and
@@ -934,8 +973,7 @@ export function useChatComposerState({
   // message was typed in, and the chat open by then keeps its text.
   const clearComposerAfterSend = useCallback(
     (scope: string | null, targetSessionId: string | null, text: string, sentAttachments: File[]) => {
-      // Attachments are not kept per chat, so only the ones just sent go.
-      setAttachedFiles((files) => files.filter((file) => !sentAttachments.includes(file)));
+      removeAttachedFiles(sentAttachments);
       // A brand-new chat moves from its project scope to its allocated session id meanwhile.
       const stillOpen = draftScopeRef.current === scope || (!!targetSessionId && draftScopeRef.current === targetSessionId);
       if (!stillOpen) {
@@ -958,7 +996,7 @@ export function useChatComposerState({
         textareaRef.current.style.height = 'auto';
       }
     },
-    [resetCommandMenuState, setInput],
+    [removeAttachedFiles, resetCommandMenuState, setInput],
   );
 
   const handlePermissionDecision = useCallback(

@@ -111,6 +111,22 @@ afterEach(() => {
   resetChatDrafts();
 });
 
+test('attached files stay with the chat they were added in', async () => {
+  const { view } = renderComposer(SESSION_A);
+  const fileA = new File(['a'], 'a.png', { type: 'image/png' });
+  const fileB = new File(['b'], 'b.png', { type: 'image/png' });
+  await act(async () => { view.result.current.setAttachedFiles([fileA]); });
+
+  await act(async () => { view.rerender({ session: SESSION_B }); });
+  assert.deepEqual(view.result.current.attachedFiles, [], 'chat B starts without chat A\'s file');
+  await act(async () => { view.result.current.setAttachedFiles((files) => [...files, fileB]); });
+
+  await act(async () => { view.rerender({ session: SESSION_A }); });
+  assert.deepEqual(view.result.current.attachedFiles, [fileA]);
+  await act(async () => { view.rerender({ session: SESSION_B }); });
+  assert.deepEqual(view.result.current.attachedFiles, [fileB]);
+});
+
 test('a send finishing after a chat switch leaves the open chat alone', async () => {
   const { view, chatSends } = renderComposer(SESSION_A);
   const fileA = new File(['a'], 'a.txt');
