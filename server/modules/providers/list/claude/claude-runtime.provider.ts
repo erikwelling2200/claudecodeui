@@ -609,6 +609,8 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
   if (sdkPermissionMode !== 'default') {
     sdkOptions.permissionMode = sdkPermissionMode;
   }
+  // Only makes bypass available: without it the CLI refuses to switch a running process into bypass.
+  sdkOptions.allowDangerouslySkipPermissions = true;
 
   // Plan mode's extra tools are added by the run itself, which has to be able
   // to take them back out when the mode changes mid-run.
@@ -1271,12 +1273,8 @@ function createHeldPromptStream(messages: unknown[]) {
  */
 function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
   const settings = options.toolsSettings || {};
-  const { permissionMode } = options;
   return {
     effort: typeof options.effort === 'string' && options.effort !== 'default' ? options.effort : null,
-    bypassPermissions: permissionMode === 'bypassPermissions'
-      || (Boolean(settings.skipPermissions) && permissionMode !== 'plan'),
-    planMode: permissionMode === 'plan',
     allowedTools: [...(settings.allowedTools || [])],
     disallowedTools: [...(settings.disallowedTools || [])],
   };
@@ -1284,12 +1282,12 @@ function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
 
 /**
  * Whether a turn with `next` terms behaves the same in a process launched
- * with `launch` terms. The model and the other permission modes are applied
- * through the query's setters; what is compared here is what only a launch
- * can set:
+ * with `launch` terms. The model and every permission mode are applied
+ * through the query's setters (bypass too, since every process is launched
+ * with `allowDangerouslySkipPermissions`, and the permission callback grants
+ * plan mode's tools to a process that switches into it); what is compared
+ * here is what only a launch can set:
  * - effort, which the CLI takes as a flag,
- * - bypass, which the CLI only enters when launched into it,
- * - plan, which adds its tools to the launch's allowed list,
  * - the tool lists, which the CLI enforces from its flags. Allowing more is
  *   fine: an added rule also lives in Claude's settings file, which the
  *   running CLI reloads, and until it does the call is merely asked about
@@ -1303,8 +1301,6 @@ function liveTurnTermsAccept(launch: LiveTurnTerms, next: LiveTurnTerms): boolea
   const allowed = new Set(next.allowedTools);
   const denied = new Set(next.disallowedTools);
   return launch.effort === next.effort
-    && launch.bypassPermissions === next.bypassPermissions
-    && launch.planMode === next.planMode
     && launch.allowedTools.every((tool) => allowed.has(tool))
     && new Set(launch.disallowedTools).size === denied.size
     && launch.disallowedTools.every((tool) => denied.has(tool));

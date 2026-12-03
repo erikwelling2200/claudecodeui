@@ -219,8 +219,6 @@ export type BackgroundTaskSummary = {
  */
 export type LiveTurnTerms = {
   effort: string | null;
-  bypassPermissions: boolean;
-  planMode: boolean;
   allowedTools: string[];
   disallowedTools: string[];
 };

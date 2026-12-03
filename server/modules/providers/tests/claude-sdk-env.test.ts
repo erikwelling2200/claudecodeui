@@ -45,6 +45,13 @@ test('a single-folder project sets no additionalDirectories', () => {
   assert.equal(mapCliOptionsToSDK({ cwd: '/workspace/primary' }).additionalDirectories, undefined);
 });
 
+// The CLI refuses to switch a running process into bypass unless it was launched with this.
+test('every launch makes bypass available, without entering it', () => {
+  const sdkOptions = mapCliOptionsToSDK({ permissionMode: 'default' });
+  assert.equal(sdkOptions.allowDangerouslySkipPermissions, true);
+  assert.equal(sdkOptions.permissionMode, undefined);
+});
+
 test('a no-context chat loads no CLAUDE.md, settings or hooks', () => {
   assert.deepEqual(mapCliOptionsToSDK({ noContext: true }).settingSources, []);
   assert.deepEqual(mapCliOptionsToSDK({}).settingSources, ['project', 'user', 'local']);
