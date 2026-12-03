@@ -127,7 +127,10 @@
     "viewPlan": "📋 View implementation plan",
     "title": "Implementation Plan",
     "askClaudeAboutComments": "Ask Claude to read comments ({{count}})",
-    "commentCounts": "{{open}} open · {{resolved}} resolved"
+    "commentCounts": "{{open}} open · {{resolved}} resolved",
+    "revisionRequested": "Revision requested",
+    "revisionComments_one": "{{count}} comment",
+    "revisionComments_other": "{{count}} comments"
   },
   "usageLimit": {
     "resetAt": "Claude usage limit reached. Your limit will reset at **{{time}} {{timezone}}** - {{date}}"
