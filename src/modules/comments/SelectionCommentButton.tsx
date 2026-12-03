@@ -36,7 +36,11 @@ export function SelectionCommentButton({ containerRef, onCreate }: SelectionComm
   const [, setScrollTick] = useState(0);
 
   useEffect(() => {
-    const handleSelectionChange = () => {
+    // The button waits for the drag to end: shown under the pointer mid-drag, it would pull the
+    // selection out of the container and across the whole page until the pointer moved on.
+    let isPointerDown = false;
+
+    const readSelection = () => {
       const current = window.getSelection();
       const container = containerRef.current;
       if (!current || current.isCollapsed || current.rangeCount === 0 || !container) {
@@ -46,8 +50,26 @@ export function SelectionCommentButton({ containerRef, onCreate }: SelectionComm
       const range = current.getRangeAt(0);
       setSelection(container.contains(range.commonAncestorContainer) && range.toString().trim() ? range.cloneRange() : null);
     };
+    const handleSelectionChange = () => {
+      if (isPointerDown) setSelection(null);
+      else readSelection();
+    };
+    const handlePointerDown = () => {
+      isPointerDown = true;
+    };
+    const handlePointerUp = () => {
+      isPointerDown = false;
+      readSelection();
+    };
+
     document.addEventListener('selectionchange', handleSelectionChange);
-    return () => document.removeEventListener('selectionchange', handleSelectionChange);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('pointerup', handlePointerUp, true);
+    return () => {
+      document.removeEventListener('selectionchange', handleSelectionChange);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('pointerup', handlePointerUp, true);
+    };
   }, [containerRef]);
 
   // The popover is fixed to the viewport, so it follows the passage when the chat scrolls.
