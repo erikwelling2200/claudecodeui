@@ -186,7 +186,8 @@ function SidebarProjectItem({
 
   return (
     <div className={cn('md:space-y-1', isDeleting && 'opacity-50 pointer-events-none', isHidden && !isDeleting && 'opacity-60')}>
-      <div className="sticky top-0 z-10 md:group group">
+      {/* Opaque, so the translucent starred and hover tints of a stuck header do not show the chats scrolling under it. */}
+      <div className="sticky top-0 z-10 md:group group bg-background">
         {isCompact && (
         <div className="bg-background">
           <div
