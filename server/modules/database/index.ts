@@ -25,6 +25,8 @@ export type {
   QueuedSessionMessageRecord,
   SessionDraftRecord,
 } from '@/modules/database/repositories/session-drafts.db.js';
+// sessionBranchesDb: used by Session Branches to record and list the branch each chat last changed per repository.
+export { sessionBranchesDb } from '@/modules/database/repositories/session-branches.db.js';
 // sessionWorktreesDb: used by Worktree Claims to remember the worktree each chat works in.
 export { sessionWorktreesDb } from '@/modules/database/repositories/session-worktrees.db.js';
 export { sessionsDb } from '@/modules/database/repositories/sessions.db.js';

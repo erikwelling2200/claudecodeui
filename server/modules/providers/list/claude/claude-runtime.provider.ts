@@ -41,6 +41,7 @@ import {
   notifyUserIfEnabled
 } from '@/modules/notifications/index.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+import { recordSessionBranchFromToolUse } from '@/modules/session-branches/index.js';
 import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
 import type { ClaudeBilling } from '@/modules/usage/index.js';
 import {
@@ -1835,6 +1836,22 @@ async function queryClaudeSDK(
           oneShotGrants.set(grantKey(toolName, toolInput), Date.now());
           steerHiddenPrompt(approvedRetryInstruction(toolName, toolInput));
           return { hookSpecificOutput: { hookEventName: 'PermissionDenied', retry: true } };
+        }]
+      }],
+      // Not awaited: reading the branch runs git, and the turn should not wait on the sidebar.
+      PostToolUse: [{
+        matcher: 'Edit|MultiEdit|Write|NotebookEdit|Bash',
+        hooks: [async (input: AnyRecord) => {
+          const sessionKeyForBranch = sessionId || capturedSessionId;
+          if (sessionKeyForBranch && typeof input?.tool_name === 'string') {
+            recordSessionBranchFromToolUse(sessionKeyForBranch, {
+              toolName: input.tool_name,
+              toolInput: input.tool_input,
+              toolResponse: input.tool_response,
+              cwd: typeof input.cwd === 'string' ? input.cwd : sdkOptions.cwd || process.cwd(),
+            }).catch((error: unknown) => console.warn('[SessionBranches] Could not record a branch:', error));
+          }
+          return {};
         }]
       }],
       Notification: [{
