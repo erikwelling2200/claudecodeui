@@ -694,9 +694,14 @@ export function useChatComposerState({
   }, []);
 
   const resizeTextarea = useCallback((target: HTMLTextAreaElement) => {
+    // Collapsing the textarea to measure it would shrink the composer for one forced layout, which grows the
+    // transcript above it and clamps its scroll position up; holding the body's height keeps the transcript still.
+    const body = target.parentElement;
+    if (body) body.style.height = `${body.offsetHeight}px`;
     target.style.height = 'auto';
     const nextHeight = Math.max(22, target.scrollHeight);
     target.style.height = `${nextHeight}px`;
+    if (body) body.style.height = '';
 
     let lineHeight = textareaLineHeightRef.current;
     if (!lineHeight) {
