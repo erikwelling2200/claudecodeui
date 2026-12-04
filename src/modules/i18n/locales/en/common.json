@@ -436,12 +436,11 @@
   "cancel": "Cancel",
   "worktreeClaims": {
     "detached": "detached",
-    "changed": "{{count}} changed",
-    "lastCommitBranch": "Last commit on {{branch}}",
     "sidebar": {
       "title": "Worktrees",
       "release": "Release",
-      "freeAt": "Free at {{time}}"
+      "freeAt": "Free at {{time}}",
+      "lastEdits": "Last edits"
     },
     "groups": {
       "title": "Lockstep groups",

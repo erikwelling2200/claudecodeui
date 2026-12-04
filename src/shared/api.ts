@@ -525,6 +525,10 @@ export const api = {
     remove: (threadId: number) => del(`/api/comments/threads/${threadId}`),
   },
 
+  sessionBranches: {
+    list: (sessionId: string) => get(`/api/session-branches${query({ session: sessionId })}`),
+  },
+
   sessionTasks: {
     list: (sessionId: string) => get(`/api/session-tasks${query({ session: sessionId })}`),
   },

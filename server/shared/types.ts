@@ -1529,6 +1529,21 @@ export type SessionFolder = {
   unitKey: string | null;
 };
 
+//----------------- SESSION BRANCHES ------------
+
+/**
+ * The branch a chat last edited a file or committed on in one repository, as
+ * the Claude runtime records it after each Edit/Write or `git commit`. Listed
+ * in the chat's side panel, and kept after the chat's worktree lock is released.
+ */
+export type SessionBranch = {
+  /** Top level of the repository (or linked worktree) the change was made in. */
+  repo: string;
+  branch: string;
+};
+
+// ---------------------------
+
 export type SessionTaskStatus = 'pending' | 'in_progress' | 'completed';
 
 /** One task of a chat's task list, as the CLI stores it on disk. */

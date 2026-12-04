@@ -2236,6 +2236,12 @@ export type SessionPromptBookends = {
   last: SessionPrompt | null;
 };
 
+/** The branch a chat last edited a file or committed on in one repository (`repo` is its top-level folder); listed in the chat's side panel, also after its lock is released. */
+export type SessionBranch = {
+  repo: string;
+  branch: string;
+};
+
 /** One repository's checkout within a worktree, with what is checked out there. */
 export type WorktreeCheckoutState = {
   repo: string;
