@@ -51,7 +51,7 @@ const keyEvent = (key: string) => {
   };
 };
 
-const setUp = async (typedInput: string) => {
+const setUp = async (typedInput: string, cursor = typedInput.length) => {
   const setInputCalls: string[] = [];
   const executedCommands: SlashCommand[] = [];
   const textarea = document.createElement('textarea');
@@ -80,10 +80,10 @@ const setUp = async (typedInput: string) => {
   // Mirror the composer: the textarea reports the typed text, then the hook is
   // told where the caret is so it can open and filter the menu.
   textarea.value = typedInput;
-  textarea.setSelectionRange(typedInput.length, typedInput.length);
+  textarea.setSelectionRange(cursor, cursor);
   rerender({ input: typedInput });
   act(() => {
-    result.current.handleCommandInputChange(typedInput, typedInput.length);
+    result.current.handleCommandInputChange(typedInput, cursor);
   });
 
   await waitFor(() => {
@@ -143,6 +143,28 @@ describe('slash command menu keyboard selection', () => {
     await waitFor(() => {
       assert.equal(textarea.selectionStart, `${FIREWALL_COMMAND} `.length);
     });
+  });
+
+  it('keeps the text after a partial command intact when it starts on the next line', async () => {
+    const typed = '/firewall-re\nPlease check host A';
+    const { result, setInputCalls } = await setUp(typed, '/firewall-re'.length);
+
+    act(() => {
+      result.current.handleCommandMenuKeyDown(keyEvent('Tab').event);
+    });
+
+    assert.deepEqual(setInputCalls, [`${FIREWALL_COMMAND} \nPlease check host A`]);
+  });
+
+  it('keeps the text after a partial command intact on the same line', async () => {
+    const typed = 'run /firewall-re on host A';
+    const { result, setInputCalls } = await setUp(typed, 'run /firewall-re'.length);
+
+    act(() => {
+      result.current.handleCommandMenuKeyDown(keyEvent('Tab').event);
+    });
+
+    assert.deepEqual(setInputCalls, [`run ${FIREWALL_COMMAND} on host A`]);
   });
 
   it('still executes the highlighted command on Enter', async () => {
