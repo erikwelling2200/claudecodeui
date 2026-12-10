@@ -10,12 +10,13 @@ import type {
   RefObject,
   TouchEvent,
 } from 'react';
-import { PaperclipIcon, SlashIcon,Loader2, ArrowUpIcon, PencilIcon, RadioTowerIcon, ExternalLinkIcon, BrainIcon, FlameIcon } from 'lucide-react';
+import { PaperclipIcon, SlashIcon,Loader2, ArrowUpIcon, PencilIcon, RadioTowerIcon, ExternalLinkIcon, BrainIcon, FlameIcon, FlameKindlingIcon } from 'lucide-react';
 
 import { useVoiceInput } from '@/modules/chat/hooks/useVoiceInput';
 import { useVoiceAvailable } from '@/modules/chat/hooks/useVoiceAvailable';
 import { MCP_ELICITATION_TOOL_NAME } from '@/shared/constants';
-import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, QueuedDraft, ScheduledMessage, SlashCommand,SessionActivity,PendingPermissionRequest,PermissionMode,ProviderModelOption } from '@/shared/types';
+import { Button } from '@/shared/ui';
+import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, QueuedDraft, ScheduleTriggerTimes, ScheduledMessage, SlashCommand,SessionActivity,PendingPermissionRequest,PermissionMode,ProviderModelOption } from '@/shared/types';
 import {
   PromptInput,
   PromptInputHeader,
@@ -38,11 +39,14 @@ import QueuedMessageCard from '@/modules/chat/composer/QueuedMessageCard';
 import type { PendingSteer } from '@/modules/chat/utils/pendingSteers';
 import BackgroundSendDialog from '@/modules/chat/composer/BackgroundSendDialog';
 import { ScheduleMessagePopover } from '@/modules/chat/composer/ScheduleMessagePopover';
+import type { ScheduleWhen } from '@/modules/chat/composer/useScheduledMessages';
 import { ScheduledMessageList } from '@/modules/chat/composer/ScheduledMessageList';
 import ComposerModelMenu from '@/modules/chat/composer/ComposerModelMenu';
 import ComposerPermissionMenu from '@/modules/chat/composer/ComposerPermissionMenu';
 import type { CacheKeepaliveState } from '@/modules/chat/utils/cacheKeepalive';
 import type { RemoteControlStatus } from '@/modules/chat/utils/remoteControl';
+
+const IS_APPLE_PLATFORM = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 type MentionableFile = {
   name: string;
@@ -56,6 +60,9 @@ type ChatComposerProps = {
     decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown },
   ) => void;
   handleGrantToolPermission: (suggestion: { entry: string; toolName: string }) => { success: boolean };
+  // A plan waits for approval: a send asks for a revision, and the Build button approves it.
+  hasPendingPlan?: boolean;
+  onBuildPlan?: () => Promise<void>;
   activity: SessionActivity | null;
   isLoading: boolean;
   /** False while the turn in flight runs in a CLI process the app does not drive, which nothing here can stop. */
@@ -100,7 +107,8 @@ type ChatComposerProps = {
   onCancelEditMessage: () => void;
   /** Messages waiting to be sent to this session later. */
   scheduledMessages: ScheduledMessage[];
-  onScheduleMessage: (scheduledFor: Date) => void;
+  onScheduleMessage: (when: ScheduleWhen) => void;
+  onLoadScheduleTriggerTimes: () => Promise<ScheduleTriggerTimes>;
   onCancelScheduledMessage: (id: string) => void;
   onEditQueuedDraft: () => void;
   onDeleteQueuedDraft: () => void;
@@ -159,6 +167,10 @@ const formatTokens = (tokens = 0): string => (tokens >= 1000 ? `${Math.round(tok
 
 /** The keep-warm button's tooltip: the label, or while it is on, until when, the next ping and how the last one went. */
 function describeCacheKeepalive(state: CacheKeepaliveState, t: (key: string, options?: Record<string, unknown>) => string): string {
+  const miss = state.stoppedByMiss;
+  if (miss) {
+    return t('input.keepCacheWarmStoppedByMiss', { time: formatClock(miss.at), read: formatTokens(miss.cacheReadTokens), written: formatTokens(miss.cacheWriteTokens) });
+  }
   if (!state.enabled || !state.until) return t('input.keepCacheWarm');
   const lines = [t('input.keepCacheWarmUntil', { time: formatClock(state.until) })];
   lines.push(state.nextPingAt ? t('input.keepCacheWarmNextPing', { time: formatClock(state.nextPingAt) }) : t('input.keepCacheWarmAfterTurn'));
@@ -175,6 +187,8 @@ export default function ChatComposer({
   pendingPermissionRequests,
   handlePermissionDecision,
   handleGrantToolPermission,
+  hasPendingPlan = false,
+  onBuildPlan,
   activity,
   isLoading,
   canAbortSession,
@@ -212,6 +226,7 @@ export default function ChatComposer({
   onCancelEditMessage,
   scheduledMessages,
   onScheduleMessage,
+  onLoadScheduleTriggerTimes,
   onCancelScheduledMessage,
   onEditQueuedDraft,
   onDeleteQueuedDraft,
@@ -320,14 +335,19 @@ export default function ChatComposer({
 
   const hasQueuedDraft = Boolean(queuedDraft);
   const canQueueDraft = isLoading && Boolean(input.trim() || attachedFiles.length > 0);
-  const submitHint = canQueueDraft
+  const buildShortcut = `${IS_APPLE_PLATFORM ? '⌘' : 'Ctrl'}${sendByCtrlEnter ? '+Shift' : ''}+Enter`;
+  const submitHint = hasPendingPlan
+    ? t('input.hintText.planPending', { shortcut: buildShortcut, defaultValue: 'Enter to revise the plan · {{shortcut}} to build it' })
+    : canQueueDraft
     ? hasQueuedDraft
       ? t('input.hintText.appendQueued', { defaultValue: 'Enter to add to the queued message' })
       : t('input.hintText.queue', { defaultValue: 'Enter to queue your next message' })
     : sendByCtrlEnter
       ? t('input.hintText.ctrlEnter')
       : t('input.hintText.enter');
-  const submitAriaLabel = canQueueDraft
+  const submitAriaLabel = hasPendingPlan
+    ? t('input.revisePlan', { defaultValue: 'Revise plan' })
+    : canQueueDraft
     ? hasQueuedDraft
       ? t('input.queue.append', { defaultValue: 'Add to queued message' })
       : t('input.queue.sendNext', { defaultValue: 'Queue next message' })
@@ -596,18 +616,34 @@ export default function ChatComposer({
                 onClick={onToggleCacheKeepalive}
                 aria-label={t('input.keepCacheWarm')}
                 aria-pressed={cacheKeepalive.enabled}
-                className={cacheKeepalive.enabled ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : undefined}
+                className={cacheKeepalive.enabled
+                  ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                  : cacheKeepalive.stoppedByMiss ? 'text-amber-600 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-400' : undefined}
               >
-                <FlameIcon />
+                {cacheKeepalive.stoppedByMiss ? <FlameKindlingIcon /> : <FlameIcon />}
               </PromptInputButton>
             )}
 
           </PromptInputTools>
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {hasPendingPlan && onBuildPlan && (
+              <Button
+                type="button"
+                size="sm"
+                className="h-9"
+                onClick={() => void onBuildPlan()}
+                title={buildShortcut}
+              >
+                {t('input.buildPlan', { defaultValue: 'Build' })}
+                <kbd className="rounded bg-primary-foreground/20 px-1 py-0.5 font-mono text-[10px]">{buildShortcut}</kbd>
+              </Button>
+            )}
+
             <ScheduleMessagePopover
               disabled={!input.trim()}
               onSchedule={onScheduleMessage}
+              onLoadTriggerTimes={onLoadScheduleTriggerTimes}
             />
 
             <ComposerModelMenu

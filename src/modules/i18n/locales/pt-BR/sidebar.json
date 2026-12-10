@@ -46,7 +46,7 @@
     "hideSidebar": "Ocultar barra lateral",
     "createProject": "Criar novo projeto",
     "refresh": "Atualizar projetos e sessões (Ctrl+R)",
-    "renameProject": "Renomear projeto (F2)",
+    "renameProject": "Renomear projeto",
     "deleteProject": "Remover projeto da barra lateral (Delete)",
     "addToFavorites": "Adicionar aos favoritos",
     "removeFromFavorites": "Remover dos favoritos",

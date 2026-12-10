@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { GitBranch, GitCommitHorizontal, Loader2, PanelRightClose, PanelRightOpen, Unlock } from 'lucide-react';
+import { GitBranch, Loader2, PanelRightClose, PanelRightOpen, Unlock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { SessionTasksSection, useSessionTasks } from '@/modules/session-tasks';
 import { api, readApiJson } from '@/shared/api';
 import { useSidebarWidth, type PanelWidthConfig } from '@/shared/hooks/useSidebarWidth';
 import { ResizeHandle } from '@/shared/ui/ResizeHandle';
-import type { WorktreeCheckoutState, WorktreeLockInfo } from '@/shared/types';
+import type { SessionBranch, WorktreeLockInfo } from '@/shared/types';
 import { getFolderName } from '@/shared/utils';
 
 type WorktreeClaim = {
@@ -14,7 +14,6 @@ type WorktreeClaim = {
   unitName: string;
   suffix: string;
   lock: WorktreeLockInfo;
-  repos: WorktreeCheckoutState[];
 };
 
 type WorktreeClaimsSidebarProps = {
@@ -23,7 +22,7 @@ type WorktreeClaimsSidebarProps = {
   children?: ReactNode;
 };
 
-// Claims are taken by the chat's hooks and run out on their own; nothing announces either, so the list is polled.
+// Claims are taken by the chat's hooks and run out on their own, and branches change with each edit; nothing announces either, so both are polled.
 const REFRESH_INTERVAL_MS = 15000;
 
 const PANEL_WIDTH: PanelWidthConfig = { storageKey: 'session-sidebar-width', defaultWidth: 256, min: 200, max: 640 };
@@ -39,14 +38,16 @@ const readStoredClosed = (): boolean => {
 
 /**
  * Rendered by the project-workspace module beside the chat: what that module
- * passes in as children, the task list this chat is keeping, and the worktrees
- * it holds with a release button each.
+ * passes in as children, the task list this chat is keeping, the worktrees
+ * it holds with a release button each, and per repository the branch it last
+ * edited or committed on, which stays after its locks are released.
  */
 export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSidebarProps) {
   const { t } = useTranslation();
   const tasks = useSessionTasks(sessionId);
   // The chat's live claims, refreshed on an interval; empty hides the sidebar.
   const [claims, setClaims] = useState<WorktreeClaim[]>([]);
+  const [branches, setBranches] = useState<SessionBranch[]>([]);
   // `unit + suffix` of the claim whose release request is in flight, to disable its button.
   const [releasingKey, setReleasingKey] = useState<string | null>(null);
   const { width, setWidth, resetWidth } = useSidebarWidth(PANEL_WIDTH);
@@ -65,6 +66,7 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
   const refresh = useCallback(async () => {
     if (!sessionId) {
       setClaims([]);
+      setBranches([]);
       return;
     }
     try {
@@ -74,6 +76,12 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
       // Without the find-worktree skill installed there are no claims to show.
       console.warn('Could not read worktree claims:', error);
       setClaims([]);
+    }
+    try {
+      const payload = await readApiJson<{ data: { branches: SessionBranch[] } }>(await api.sessionBranches.list(sessionId));
+      setBranches(payload.data.branches);
+    } catch (error) {
+      console.warn("Could not read the chat's branches:", error);
     }
   }, [sessionId]);
 
@@ -95,7 +103,7 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
     }
   }, [refresh]);
 
-  if (!children && claims.length === 0 && tasks.length === 0) return null;
+  if (!children && claims.length === 0 && branches.length === 0 && tasks.length === 0) return null;
 
   if (closed) {
     return (
@@ -161,26 +169,6 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
                   {releasingKey === key ? <Loader2 className="h-4 w-4 animate-spin" /> : <Unlock className="h-4 w-4" />}
                 </button>
               </div>
-              <ul className="mt-2 space-y-1">
-                {claim.repos.map((repo) => (
-                  <li key={repo.path} className="text-xs" title={repo.path}>
-                    <div className="truncate text-foreground">{getFolderName(repo.path)}</div>
-                    <div className="flex items-center gap-1 text-muted-foreground">
-                      <GitBranch className="h-3 w-3 flex-shrink-0" />
-                      <span className="truncate font-mono">{repo.branch || t('worktreeClaims.detached')}</span>
-                      {Boolean(repo.changedFiles) && (
-                        <span className="flex-shrink-0">{t('worktreeClaims.changed', { count: repo.changedFiles })}</span>
-                      )}
-                    </div>
-                    {repo.lastCommitBranch && (
-                      <div className="flex items-center gap-1 text-muted-foreground" title={t('worktreeClaims.lastCommitBranch', { branch: repo.lastCommitBranch })}>
-                        <GitCommitHorizontal className="h-3 w-3 flex-shrink-0" />
-                        <span className="truncate font-mono">{repo.lastCommitBranch}</span>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
               {claim.lock.turnEndedAt && (
                 <div className="mt-2 text-xs text-muted-foreground">
                   {t('worktreeClaims.sidebar.freeAt', { time: new Date(claim.lock.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })}
@@ -189,6 +177,24 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
             </section>
           );
         })}
+        {branches.length > 0 && (
+          <>
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('worktreeClaims.sidebar.lastEdits')}
+            </h2>
+            <ul className="space-y-1 rounded-md border border-border/60 bg-background p-2">
+              {branches.map((entry) => (
+                <li key={entry.repo} className="text-xs" title={entry.repo}>
+                  <div className="truncate text-foreground">{getFolderName(entry.repo)}</div>
+                  <div className="flex items-center gap-1 text-muted-foreground">
+                    <GitBranch className="h-3 w-3 flex-shrink-0" />
+                    <span className="truncate font-mono">{entry.branch}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </aside>
     </div>
   );

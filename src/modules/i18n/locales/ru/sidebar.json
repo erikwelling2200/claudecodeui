@@ -47,7 +47,7 @@
     "hideSidebar": "Скрыть боковую панель",
     "createProject": "Создать новый проект",
     "refresh": "Обновить проекты и сеансы (Ctrl+R)",
-    "renameProject": "Переименовать проект (F2)",
+    "renameProject": "Переименовать проект",
     "deleteProject": "Убрать проект из боковой панели (Delete)",
     "addToFavorites": "Добавить в избранное",
     "removeFromFavorites": "Удалить из избранного",

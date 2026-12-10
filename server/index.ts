@@ -60,7 +60,9 @@ import { fileTreeRoutes } from './modules/file-tree/index.js';
 import { csharpLanguageRoutes } from './modules/csharp-language/index.js';
 import { worktreesRoutes } from './modules/worktrees/index.js';
 import { worktreeClaimsRoutes } from './modules/worktree-claims/index.js';
+import { sessionBranchesRoutes } from './modules/session-branches/index.js';
 import { sessionTasksRoutes } from './modules/session-tasks/index.js';
+import { commentsRoutes } from './modules/comments/index.js';
 import browserUseMcpRoutes from './modules/browser-use/browser-use-mcp.routes.js';
 import { browserUseService } from './modules/browser-use/browser-use.service.js';
 import { initializeDatabase, sessionsDb } from './modules/database/index.js';
@@ -206,6 +208,10 @@ app.use('/api/worktree-claims', authenticateToken, worktreeClaimsRoutes);
 
 // The task list a chat keeps through the CLI's task tools (protected)
 app.use('/api/session-tasks', authenticateToken, sessionTasksRoutes);
+app.use('/api/session-branches', authenticateToken, sessionBranchesRoutes);
+
+// Review comment threads on plans (and later files)
+app.use('/api/comments', authenticateToken, commentsRoutes);
 
 // TaskMaster API Routes (protected)
 app.use('/api/taskmaster', authenticateToken, taskmasterRoutes);

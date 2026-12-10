@@ -8,7 +8,11 @@
     "settings": "Editor Settings",
     "collapse": "Collapse editor",
     "expand": "Expand editor to full width",
-    "popOut": "Open in modal"
+    "openInWindow": "Open in new window",
+    "moveToMainWindow": "Move to main window"
+  },
+  "window": {
+    "blocked": "The browser blocked the new window. Allow pop-ups for this site to open files in their own window."
   },
   "loading": "Loading {{fileName}}...",
   "header": {

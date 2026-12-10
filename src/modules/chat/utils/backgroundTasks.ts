@@ -162,23 +162,18 @@ const readToolList = (value: unknown): string[] =>
  * background work, so the work keeps running and there is nothing to ask.
  *
  * Mirrors the server's rule for the terms it reports: the model and the
- * ordinary permission modes can change on a running process; effort, bypass
- * and plan mode cannot, and the tool lists may only allow more and must deny
- * the same. Anything else replaces the process, which is what the
- * send-over-background-work prompt is about.
+ * permission mode can change on a running process; effort cannot, and the
+ * tool lists may only allow more and must deny the same. Anything else
+ * replaces the process, which is what the send-over-background-work prompt
+ * is about.
  */
 export function sendFitsLiveTurn(terms: LiveTurnTerms, options: QueuedSendOptions): boolean {
   const toolsSettings = (options.toolsSettings ?? {}) as Record<string, unknown>;
-  const { permissionMode } = options;
   const effort = typeof options.effort === 'string' && options.effort !== 'default' ? options.effort : null;
-  const bypassPermissions = permissionMode === 'bypassPermissions'
-    || (Boolean(toolsSettings.skipPermissions) && permissionMode !== 'plan');
   const allowed = new Set(readToolList(toolsSettings.allowedTools));
   const denied = new Set(readToolList(toolsSettings.disallowedTools));
 
   return terms.effort === effort
-    && terms.bypassPermissions === bypassPermissions
-    && terms.planMode === (permissionMode === 'plan')
     && terms.allowedTools.every((tool) => allowed.has(tool))
     && new Set(terms.disallowedTools).size === denied.size
     && terms.disallowedTools.every((tool) => denied.has(tool));

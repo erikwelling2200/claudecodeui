@@ -1,7 +1,8 @@
 import { scheduledMessagesDb, sessionDraftsDb } from '@/modules/database/index.js';
 import type { QueuedSessionMessageRecord, ScheduledMessageRow } from '@/modules/database/index.js';
-import { announceScheduledMessagesChanged } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
-import { chatRunRegistry, onRunSettled, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { CACHE_TTL_MS } from '@/modules/cache-keepalive/index.js';
+import { CACHE_EXPIRY_LEAD_MS, announceScheduledMessagesChanged } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
+import { chatRunRegistry, onRunSettled, onTurnDispatched, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { QueuedChatMessage } from '@/shared/types.js';
 import { readQueuedChatMessage } from '@/shared/utils.js';
@@ -23,6 +24,7 @@ const POLL_INTERVAL_MS = 30_000;
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let unsubscribeRunSettled: (() => void) | null = null;
+let unsubscribeTurnDispatched: (() => void) | null = null;
 /**
  * Sessions whose scheduled sends are still going, from this pass or an
  * earlier one. Their next due rows stay pending (and keep their banner) until
@@ -136,6 +138,16 @@ export async function dispatchQueuedMessages(
   }));
 
   return claimed;
+}
+
+/**
+ * Moves a session's cache-expiry messages to two minutes before the cache's new expiry. Called when a turn starts,
+ * so a message due during a running turn does not interrupt the turn that is refreshing the cache, and again when it
+ * settles, which starts the cache's hour.
+ */
+export function rescheduleCacheExpiryMessages(sessionId: string, now = Date.now()): void {
+  const moved = scheduledMessagesDb.reschedulePending(sessionId, 'cache_expiry', new Date(now + CACHE_TTL_MS - CACHE_EXPIRY_LEAD_MS));
+  if (moved > 0) announceScheduledMessagesChanged(sessionId);
 }
 
 /** Records why a claimed message did not go, and shows it on its session's banner. */
@@ -284,7 +296,12 @@ export function initializeScheduledMessageDispatcher(runtime: ProviderRuntimeGat
   // claims transactionally, so racing with the poll is harmless. Scoped to
   // the settled session, so several runs ending together do not each rescan
   // every queued turn.
+  unsubscribeTurnDispatched = onTurnDispatched((appSessionId) => {
+    rescheduleCacheExpiryMessages(appSessionId);
+  });
+
   unsubscribeRunSettled = onRunSettled((appSessionId) => {
+    rescheduleCacheExpiryMessages(appSessionId);
     void dispatchQueuedMessages(runtime, appSessionId).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
       console.error('[ScheduledMessages] Run-settled dispatch failed', { error: message });
@@ -296,6 +313,10 @@ export function initializeScheduledMessageDispatcher(runtime: ProviderRuntimeGat
 }
 
 export function closeScheduledMessageDispatcher(): void {
+  if (unsubscribeTurnDispatched) {
+    unsubscribeTurnDispatched();
+    unsubscribeTurnDispatched = null;
+  }
   if (unsubscribeRunSettled) {
     unsubscribeRunSettled();
     unsubscribeRunSettled = null;

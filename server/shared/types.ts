@@ -255,6 +255,8 @@ export type GatewayEventKind =
   | 'scheduled_messages_changed'
   // A chat moved to another worktree; clients showing it read its folders again.
   | 'session_worktrees_changed'
+  // A comment thread changed; clients showing its document read the threads again.
+  | 'comments_changed'
   // A `chat.steer` no turn could take; the sender sends it another way.
   | 'steer_declined';
 
@@ -302,6 +304,8 @@ export type SessionUpsertedEvent = {
     parentSessionId: string | null;
     /** The user starred this chat, which sorts it above the rest of its project. */
     isStarred: boolean;
+    /** The chat's prompt cache is kept warm; live changes arrive as `cache_keepalive` events. */
+    cacheKeepalive: boolean;
   };
   project: SessionUpsertedProject | null;
   timestamp: string;
@@ -508,11 +512,10 @@ export type LiveMcpServerStatus = {
  * take the next turn as streaming input instead of being replaced.
  *
  * These are the options the SDK cannot change on a running query (the model
- * and the other permission modes it can). A turn may be delivered into the
+ * and the permission mode it can). A turn may be delivered into the
  * live process when its options satisfy the rule the Claude runtime applies
  * (`liveTurnTermsAccept`), which the composer mirrors:
  * - `effort` equal (unset and `default` both read as null),
- * - bypass and plan mode each on or off as they were,
  * - `allowedTools` containing every tool listed here,
  * - `disallowedTools` the same set.
  * Any other turn starts a new process, which stops the background work. The
@@ -521,8 +524,6 @@ export type LiveMcpServerStatus = {
  */
 export type LiveTurnTerms = {
   effort: string | null;
-  bypassPermissions: boolean;
-  planMode: boolean;
   allowedTools: string[];
   disallowedTools: string[];
 };
@@ -1528,6 +1529,21 @@ export type SessionFolder = {
   unitKey: string | null;
 };
 
+//----------------- SESSION BRANCHES ------------
+
+/**
+ * The branch a chat last edited a file or committed on in one repository, as
+ * the Claude runtime records it after each Edit/Write or `git commit`. Listed
+ * in the chat's side panel, and kept after the chat's worktree lock is released.
+ */
+export type SessionBranch = {
+  /** Top level of the repository (or linked worktree) the change was made in. */
+  repo: string;
+  branch: string;
+};
+
+// ---------------------------
+
 export type SessionTaskStatus = 'pending' | 'in_progress' | 'completed';
 
 /** One task of a chat's task list, as the CLI stores it on disk. */
@@ -2234,4 +2250,39 @@ export type CsharpServerInstallServices = {
   getInstallStatus(): Promise<CsharpServerInstallStatus>;
   /** Starts downloading the newest Roslyn language server; resolves once the download has started, not finished. */
   startInstall(): Promise<CsharpServerInstallStatus>;
+};
+
+// ----------------- COMMENTS ------------
+
+/**
+ * Where a comment thread sits in its document, as the quoted passage plus a
+ * little text on either side to tell repeated passages apart.
+ */
+export type CommentAnchor = {
+  exact: string;
+  prefix: string;
+  suffix: string;
+};
+
+export type CommentAuthor = 'user' | 'claude';
+
+export type CommentThreadStatus = 'open' | 'resolved';
+
+export type CommentMessage = {
+  id: number;
+  author: CommentAuthor;
+  body: string;
+  createdAt: string;
+};
+
+/** A review thread on a document: 'plan' (keyed by session id) or 'file' (keyed by absolute path). */
+export type CommentThread = {
+  id: number;
+  targetKind: string;
+  targetKey: string;
+  anchor: CommentAnchor;
+  status: CommentThreadStatus;
+  createdAt: string;
+  updatedAt: string;
+  messages: CommentMessage[];
 };

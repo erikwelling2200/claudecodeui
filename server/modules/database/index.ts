@@ -7,6 +7,8 @@ export { claudeApiSpendDb } from '@/modules/database/repositories/claude-api-spe
 // claudeApiUsageDb: used by Usage to record each API-key response's tokens and price the minutes the organization's report lags behind.
 export { claudeApiUsageDb } from '@/modules/database/repositories/claude-api-usage.db.js';
 export type { ClaudeApiUsageRow } from '@/modules/database/repositories/claude-api-usage.db.js';
+// commentsDb: used by Comments to keep review threads on plans and files.
+export { commentsDb } from '@/modules/database/repositories/comments.db.js';
 export { credentialsDb } from '@/modules/database/repositories/credentials.js';
 export { githubTokensDb } from '@/modules/database/repositories/github-tokens.js';
 export { notificationChannelEndpointsDb } from '@/modules/database/repositories/notification-channel-endpoints.js';
@@ -23,6 +25,8 @@ export type {
   QueuedSessionMessageRecord,
   SessionDraftRecord,
 } from '@/modules/database/repositories/session-drafts.db.js';
+// sessionBranchesDb: used by Session Branches to record and list the branch each chat last changed per repository.
+export { sessionBranchesDb } from '@/modules/database/repositories/session-branches.db.js';
 // sessionWorktreesDb: used by Worktree Claims to remember the worktree each chat works in.
 export { sessionWorktreesDb } from '@/modules/database/repositories/session-worktrees.db.js';
 export { sessionsDb } from '@/modules/database/repositories/sessions.db.js';
@@ -31,4 +35,4 @@ export { userDb } from '@/modules/database/repositories/users.js';
 export { userPreferencesDb } from '@/modules/database/repositories/user-preferences.db.js';
 export { vapidKeysDb } from '@/modules/database/repositories/vapid-keys.js';
 export { scheduledMessagesDb } from './repositories/scheduled-messages.db.js';
-export type { ScheduledMessageRow, ScheduledMessageStatus } from './repositories/scheduled-messages.db.js';
+export type { ScheduledMessageRow, ScheduledMessageStatus, ScheduledMessageTrigger } from './repositories/scheduled-messages.db.js';

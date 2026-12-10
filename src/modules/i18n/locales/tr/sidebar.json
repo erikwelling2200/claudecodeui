@@ -45,7 +45,7 @@
     "hideSidebar": "Kenar çubuğunu gizle",
     "createProject": "Yeni proje oluştur",
     "refresh": "Projeleri ve oturumları yenile (Ctrl+R)",
-    "renameProject": "Projeyi yeniden adlandır (F2)",
+    "renameProject": "Projeyi yeniden adlandır",
     "deleteProject": "Projeyi kenar çubuğundan kaldır (Delete)",
     "addToFavorites": "Favorilere ekle",
     "removeFromFavorites": "Favorilerden çıkar",

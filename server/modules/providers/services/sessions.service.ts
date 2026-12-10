@@ -350,13 +350,15 @@ export const sessionsService = {
    * this row later, when the provider runtime announces it mid-run. Its title
    * comes directly from the first visible CloudCLI message and is limited to
    * four whole words before any provider-owned storage exists.
-   * With `parentSessionId` the new chat is a thread of that session.
+   * With `parentSessionId` the new chat is a thread of that session. With
+   * `noContext` it runs without CLAUDE.md, settings and appended instructions.
    */
   createAppSession(
     provider: LLMProvider,
     projectPath: string,
     initialMessage: string,
     parentSessionId?: string,
+    noContext = false,
   ): CreateAppSessionResult {
     const normalizedProjectPath = projectPath.trim();
     if (!normalizedProjectPath) {
@@ -368,7 +370,7 @@ export const sessionsService = {
 
     const sessionId = randomUUID();
     const sessionName = buildCloudCliSessionName(initialMessage);
-    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName, parentSessionId);
+    sessionsDb.createAppSession(sessionId, provider, normalizedProjectPath, sessionName, parentSessionId, noContext);
 
     return {
       sessionId,
@@ -460,6 +462,7 @@ export const sessionsService = {
       // differently from the conversation it was branched from.
       model: source.model,
       effort: source.effort,
+      noContext: Boolean(source.no_context),
     });
 
     await broadcastSessionUpserted(forkSessionId);

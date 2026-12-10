@@ -8,6 +8,7 @@ import { HeaderActionsSlotContext } from '@/modules/code-editor/utils/headerActi
 import { useFileFind } from '@/modules/code-editor/hooks/useFileFind';
 import { FileSearchRegistryContext } from '@/modules/code-editor/hooks/useFileSearchProvider';
 import { getFileAccess } from '@/modules/code-editor/utils/fileSearch';
+import { useEditorDocument } from '@/modules/code-editor/window/EditorDocumentContext';
 
 type CodeEditorFrameProps = {
   file: CodeEditorFile;
@@ -17,7 +18,8 @@ type CodeEditorFrameProps = {
   isExpanded: boolean;
   isFullscreen: boolean;
   onToggleExpand: (() => void) | null;
-  onPopOut: (() => void) | null;
+  onOpenInWindow: (() => void) | null;
+  onMoveToMainWindow: (() => void) | null;
   onToggleFullscreen: () => void;
   hasUnsavedChanges?: boolean;
   // The file-type view; it adds header buttons through CodeEditorHeaderActions.
@@ -25,8 +27,8 @@ type CodeEditorFrameProps = {
 };
 
 /** The selected text as a find seed: only a short single line, as anything longer is a selection, not a search term. */
-const getSelectionSeed = (): string => {
-  const selected = window.getSelection()?.toString() ?? '';
+const getSelectionSeed = (editorDocument: Document): string => {
+  const selected = editorDocument.getSelection()?.toString() ?? '';
   return selected.length > 0 && selected.length <= 200 && !selected.includes('\n') ? selected : '';
 };
 
@@ -38,7 +40,8 @@ export default function CodeEditorFrame({
   isExpanded,
   isFullscreen,
   onToggleExpand,
-  onPopOut,
+  onOpenInWindow,
+  onMoveToMainWindow,
   onToggleFullscreen,
   hasUnsavedChanges = false,
   children,
@@ -49,9 +52,10 @@ export default function CodeEditorFrame({
   const [findFocusRequest, setFindFocusRequest] = useState(0);
   const access = getFileAccess(file.name);
   const find = useFileFind({ access, body });
+  const editorDocument = useEditorDocument();
 
   const openFind = (withReplace: boolean) => {
-    find.open(withReplace, getSelectionSeed());
+    find.open(withReplace, getSelectionSeed(editorDocument));
     setFindFocusRequest((request) => request + 1);
   };
 
@@ -79,7 +83,8 @@ export default function CodeEditorFrame({
       onToggleFind={() => (find.isOpen ? find.close() : openFind(false))}
       isFullscreen={isSidebar ? isExpanded : isFullscreen}
       onToggleFullscreen={isSidebar ? onToggleExpand : onToggleFullscreen}
-      onOpenInModal={isSidebar ? onPopOut : null}
+      onOpenInWindow={onOpenInWindow}
+      onMoveToMainWindow={onMoveToMainWindow}
     />
   );
 

@@ -1669,12 +1669,28 @@ export function setAgentSessionEnvExtras(entries: Record<string, string>): void 
 }
 
 /**
+ * Carries the app session id of the top-level chat: the chat itself, or for a
+ * thread its parent. The worktree-lock hook lets chats of one family share a
+ * claimed worktree, so a thread can work where its parent handed work to it.
+ */
+export const AGENT_CHAT_FAMILY_ENV = 'CLOUDCLI_CHAT_FAMILY';
+
+// Looks up a chat's parent; set at startup by Chat Tools, which owns the sessions table access.
+let resolveParentSessionId: (sessionId: string) => string | null = () => null;
+
+export function setAgentParentSessionResolver(resolver: (sessionId: string) => string | null): void {
+  resolveParentSessionId = resolver;
+}
+
+/**
  * Builds the environment entries every provider runtime adds to the CLI it
  * spawns for one chat turn. Returns an empty record when there is no app
  * session id (legacy/direct API callers), so callers can always spread it.
  */
 export function buildAgentSessionEnv(sessionId: unknown): Record<string, string> {
-  return typeof sessionId === 'string' && sessionId ? { [AGENT_SESSION_ID_ENV]: sessionId, ...agentSessionEnvExtras } : {};
+  if (typeof sessionId !== 'string' || !sessionId) return {};
+  const family = resolveParentSessionId(sessionId) || sessionId;
+  return { [AGENT_SESSION_ID_ENV]: sessionId, [AGENT_CHAT_FAMILY_ENV]: family, ...agentSessionEnvExtras };
 }
 
 /**

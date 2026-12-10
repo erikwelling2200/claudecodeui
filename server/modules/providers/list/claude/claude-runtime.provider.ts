@@ -41,6 +41,7 @@ import {
   notifyUserIfEnabled
 } from '@/modules/notifications/index.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+import { recordSessionBranchFromToolUse } from '@/modules/session-branches/index.js';
 import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
 import type { ClaudeBilling } from '@/modules/usage/index.js';
 import {
@@ -518,6 +519,7 @@ function readCredentialEnv(env: NodeJS.ProcessEnv | undefined): string {
 const PLAN_MODE_TOOLS = [
   'Read', 'Task', 'exit_plan_mode', 'TodoRead', 'TodoWrite', 'WebFetch', 'WebSearch',
   'mcp__cloudcli-chat__set_chat_name', 'mcp__cloudcli-chat__get_chat_threads',
+  'mcp__cloudcli-chat__get_comments', 'mcp__cloudcli-chat__reply_to_comment',
 ];
 
 const CLAUDE_PERMISSION_MODES = new Set(['default', 'auto', 'acceptEdits', 'bypassPermissions', 'plan', 'dontAsk']);
@@ -570,6 +572,7 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     resumeAnchorId,
     resumeFromScratch,
     billing,
+    noContext,
   } = options;
 
   const sdkOptions: AnyRecord = {};
@@ -607,6 +610,8 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
   if (sdkPermissionMode !== 'default') {
     sdkOptions.permissionMode = sdkPermissionMode;
   }
+  // Only makes bypass available: without it the CLI refuses to switch a running process into bypass.
+  sdkOptions.allowDangerouslySkipPermissions = true;
 
   // Plan mode's extra tools are added by the run itself, which has to be able
   // to take them back out when the mode changes mid-run.
@@ -632,7 +637,8 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
     preset: 'claude_code'
   };
 
-  sdkOptions.settingSources = ['project', 'user', 'local'];
+  // A no-context chat reads no CLAUDE.md, settings file, hook or plugin.
+  sdkOptions.settingSources = noContext ? [] : ['project', 'user', 'local'];
 
   // The SDK resumes with the provider-native session id, never the app id.
   // `resumeFromScratch` is set when the very first prompt of a conversation was
@@ -1268,12 +1274,8 @@ function createHeldPromptStream(messages: unknown[]) {
  */
 function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
   const settings = options.toolsSettings || {};
-  const { permissionMode } = options;
   return {
     effort: typeof options.effort === 'string' && options.effort !== 'default' ? options.effort : null,
-    bypassPermissions: permissionMode === 'bypassPermissions'
-      || (Boolean(settings.skipPermissions) && permissionMode !== 'plan'),
-    planMode: permissionMode === 'plan',
     allowedTools: [...(settings.allowedTools || [])],
     disallowedTools: [...(settings.disallowedTools || [])],
   };
@@ -1281,12 +1283,12 @@ function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
 
 /**
  * Whether a turn with `next` terms behaves the same in a process launched
- * with `launch` terms. The model and the other permission modes are applied
- * through the query's setters; what is compared here is what only a launch
- * can set:
+ * with `launch` terms. The model and every permission mode are applied
+ * through the query's setters (bypass too, since every process is launched
+ * with `allowDangerouslySkipPermissions`, and the permission callback grants
+ * plan mode's tools to a process that switches into it); what is compared
+ * here is what only a launch can set:
  * - effort, which the CLI takes as a flag,
- * - bypass, which the CLI only enters when launched into it,
- * - plan, which adds its tools to the launch's allowed list,
  * - the tool lists, which the CLI enforces from its flags. Allowing more is
  *   fine: an added rule also lives in Claude's settings file, which the
  *   running CLI reloads, and until it does the call is merely asked about
@@ -1300,8 +1302,6 @@ function liveTurnTermsAccept(launch: LiveTurnTerms, next: LiveTurnTerms): boolea
   const allowed = new Set(next.allowedTools);
   const denied = new Set(next.disallowedTools);
   return launch.effort === next.effort
-    && launch.bypassPermissions === next.bypassPermissions
-    && launch.planMode === next.planMode
     && launch.allowedTools.every((tool) => allowed.has(tool))
     && new Set(launch.disallowedTools).size === denied.size
     && launch.disallowedTools.every((tool) => denied.has(tool));
@@ -1836,6 +1836,22 @@ async function queryClaudeSDK(
           oneShotGrants.set(grantKey(toolName, toolInput), Date.now());
           steerHiddenPrompt(approvedRetryInstruction(toolName, toolInput));
           return { hookSpecificOutput: { hookEventName: 'PermissionDenied', retry: true } };
+        }]
+      }],
+      // Not awaited: reading the branch runs git, and the turn should not wait on the sidebar.
+      PostToolUse: [{
+        matcher: 'Edit|MultiEdit|Write|NotebookEdit|Bash',
+        hooks: [async (input: AnyRecord) => {
+          const sessionKeyForBranch = sessionId || capturedSessionId;
+          if (sessionKeyForBranch && typeof input?.tool_name === 'string') {
+            recordSessionBranchFromToolUse(sessionKeyForBranch, {
+              toolName: input.tool_name,
+              toolInput: input.tool_input,
+              toolResponse: input.tool_response,
+              cwd: typeof input.cwd === 'string' ? input.cwd : sdkOptions.cwd || process.cwd(),
+            }).catch((error: unknown) => console.warn('[SessionBranches] Could not record a branch:', error));
+          }
+          return {};
         }]
       }],
       Notification: [{

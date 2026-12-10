@@ -1,6 +1,7 @@
 import express from 'express';
 
 import { chatToolsService } from '@/modules/chat-tools/chat-tools.service.js';
+import { commentsService } from '@/modules/comments/index.js';
 import { sessionTasksServices } from '@/modules/session-tasks/index.js';
 import { chatWorktreeLocks, readSuffix, readUnitKey, recordSessionWorktreeClaim } from '@/modules/worktree-claims/index.js';
 import type { SessionTaskStatus, SessionWorktreeCheckout } from '@/shared/types.js';
@@ -33,6 +34,21 @@ chatToolsMcpRoutes.post('/tools/set_chat_name', asyncHandler(async (req, res) =>
   const body = (req.body ?? {}) as Record<string, unknown>;
   const result = await chatToolsService.setChatName(readRequiredString(body.sessionId, 'sessionId'), readRequiredString(body.name, 'name'));
   res.json(createApiSuccessResponse(result));
+}));
+
+chatToolsMcpRoutes.post('/tools/get_comments', asyncHandler(async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  res.json(createApiSuccessResponse({ text: commentsService.formatForClaude('plan', readRequiredString(body.sessionId, 'sessionId'), { awaitingOnly: false }) }));
+}));
+
+chatToolsMcpRoutes.post('/tools/reply_to_comment', asyncHandler(async (req, res) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const threadId = Number(body.threadId);
+  if (!Number.isInteger(threadId) || threadId <= 0) {
+    throw new AppError('threadId must be a positive integer', { code: 'INVALID_REQUEST_BODY', statusCode: 400 });
+  }
+  const thread = commentsService.addMessage(threadId, 'claude', readRequiredString(body.body, 'body'));
+  res.json(createApiSuccessResponse({ threadId: thread.id }));
 }));
 
 function readOptionalString(value: unknown): string | undefined {

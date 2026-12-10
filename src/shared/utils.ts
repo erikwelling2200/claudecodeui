@@ -311,8 +311,6 @@ export const parseLiveTurnTerms = (value: unknown): LiveTurnTerms | undefined =>
     !terms
     || typeof terms !== 'object'
     || (terms.effort !== null && typeof terms.effort !== 'string')
-    || typeof terms.bypassPermissions !== 'boolean'
-    || typeof terms.planMode !== 'boolean'
     || !isStringList(terms.allowedTools)
     || !isStringList(terms.disallowedTools)
   ) {
@@ -320,8 +318,6 @@ export const parseLiveTurnTerms = (value: unknown): LiveTurnTerms | undefined =>
   }
   return {
     effort: terms.effort,
-    bypassPermissions: terms.bypassPermissions,
-    planMode: terms.planMode,
     allowedTools: terms.allowedTools,
     disallowedTools: terms.disallowedTools,
   };

@@ -24,6 +24,7 @@ import type {
 } from '@/shared/types';
 import { useChatProviderState } from '@/modules/chat/hooks/useChatProviderState';
 import { useScheduledMessages } from '@/modules/chat/composer/useScheduledMessages';
+import type { ScheduleWhen } from '@/modules/chat/composer/useScheduledMessages';
 import { useChatSessionState } from '@/modules/chat/hooks/useChatSessionState';
 import { useChatRealtimeHandlers } from '@/modules/chat/hooks/useChatRealtimeHandlers';
 import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
@@ -285,6 +286,9 @@ function ChatInterface({
     handleAbortSession,
     isStoppingSession,
     handlePermissionDecision,
+    pendingPlanRequest,
+    revisePendingPlan,
+    buildPendingPlan,
     handleGrantToolPermission,
     handleInputFocusChange,
     isInputFocused,
@@ -296,6 +300,8 @@ function ChatInterface({
     beginEditMessage,
     cancelEditMessage,
     startRemoteControlChat,
+    noContext,
+    setNoContext,
   } = useChatComposerState({
     selectedProject,
     selectedSession,
@@ -319,7 +325,10 @@ function ChatInterface({
     scrollToBottom,
     addMessage,
     setIsUserScrolledUp,
+    pendingPermissionRequests,
     setPendingPermissionRequests,
+    availablePermissionModes,
+    selectPermissionMode,
     resolvePermissionModeForProvider,
   });
 
@@ -413,20 +422,20 @@ function ChatInterface({
     }
   }, [onNavigateToSession, selectedSession?.id]);
 
-  const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage } =
+  const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage, loadTriggerTimes } =
     useScheduledMessages(currentSessionId || selectedSession?.id || null, subscribe);
 
   /**
    * Hands the composer's current text to the server to send later, and clears
    * the box as a send would — the message has left the composer either way.
    */
-  const handleScheduleMessage = useCallback(async (scheduledFor: Date) => {
+  const handleScheduleMessage = useCallback(async (when: ScheduleWhen) => {
     const content = input.trim();
     if (!content) return;
 
     const scheduled = await scheduleMessage({
       content,
-      scheduledFor,
+      when,
       options: { model: currentProviderModel, effort: currentProviderEffort, permissionMode },
     });
     if (scheduled) {
@@ -434,20 +443,12 @@ function ChatInterface({
     }
   }, [currentProviderEffort, currentProviderModel, input, permissionMode, scheduleMessage, setInput]);
 
-  // Building an approved plan continues in auto mode, where the provider offers it.
-  const handlePlanBuild = useCallback((requestId: string) => {
-    const buildMode = availablePermissionModes.includes('auto') ? 'auto' : undefined;
-    if (buildMode) {
-      selectPermissionMode(buildMode, { applyToLiveTurn: false });
-    }
-    handlePermissionDecision(requestId, { allow: true, permissionMode: buildMode });
-  }, [availablePermissionModes, selectPermissionMode, handlePermissionDecision]);
-
   const permissionContextValue = useMemo(() => ({
     pendingPermissionRequests,
     handlePermissionDecision,
-    handlePlanBuild,
-  }), [pendingPermissionRequests, handlePermissionDecision, handlePlanBuild]);
+    planSessionId: selectedSession?.id || currentSessionId || null,
+    revisePendingPlan,
+  }), [pendingPermissionRequests, handlePermissionDecision, selectedSession?.id, currentSessionId, revisePendingPlan]);
 
   // Lets markdown image paths in the transcript resolve against this project.
   const markdownWorkspaceValue = useMemo(() => ({
@@ -586,6 +587,8 @@ function ChatInterface({
               isTaskMasterInstalled={isTaskMasterInstalled}
               onShowAllTasks={onShowAllTasks}
               setInput={setInput}
+              noContext={provider === 'claude' && !remoteControlSessionId ? noContext : null}
+              onNoContextChange={setNoContext}
               isLoadingMoreMessages={isLoadingMoreMessages}
               hasMoreMessages={hasMoreMessages}
               totalMessages={totalMessages}
@@ -640,6 +643,8 @@ function ChatInterface({
           pendingPermissionRequests={pendingPermissionRequests}
           handlePermissionDecision={handlePermissionDecision}
           handleGrantToolPermission={handleGrantToolPermission}
+          hasPendingPlan={pendingPlanRequest !== null}
+          onBuildPlan={buildPendingPlan}
           activity={sessionActivity}
           isLoading={isProcessing}
           canAbortSession={canAbortSession}
@@ -665,6 +670,7 @@ function ChatInterface({
           onCancelEditMessage={cancelEditMessage}
           scheduledMessages={scheduledMessages}
           onScheduleMessage={handleScheduleMessage}
+          onLoadScheduleTriggerTimes={loadTriggerTimes}
           onCancelScheduledMessage={cancelScheduledMessage}
           onToggleCommandMenu={handleToggleCommandMenu}
           remoteControl={provider === 'claude' ? remoteControl : null}

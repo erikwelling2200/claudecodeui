@@ -734,3 +734,49 @@ test('providerSkillsService flags and resolves skills in the managed user folder
     await fs.rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+/**
+ * Claude's plugin cache keeps every version it installed side by side. A skill
+ * all of them ship is listed once: from the installed version, or else from the
+ * newest version that still has it. A skill only an old version has stays.
+ */
+test('providerSkillsService lists a plugin skill once across cached plugin versions', { concurrency: false }, async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'llm-skills-versions-'));
+  const pluginRoot = path.join(tempRoot, '.claude', 'plugins', 'cache', 'market', 'tools');
+  const installPath = path.join(pluginRoot, '0.66.17');
+  const restoreHomeDir = patchHomeDir(tempRoot);
+
+  try {
+    for (const version of ['0.63.0', '0.66.9', '0.66.10', '0.66.17']) {
+      await writeClaudePluginManifest(path.join(pluginRoot, version), 'tools');
+      await writeSkill(path.join(pluginRoot, version, 'skills'), 'planner', 'planner', `Planner ${version}`);
+    }
+    await writeSkill(path.join(pluginRoot, '0.66.9', 'skills'), 'retired', 'retired', 'Retired 0.66.9');
+    await writeSkill(path.join(pluginRoot, '0.66.10', 'skills'), 'retired', 'retired', 'Retired 0.66.10');
+    await writeSkill(path.join(pluginRoot, '0.63.0', 'skills'), 'ancient', 'ancient', 'Ancient 0.63.0');
+
+    await fs.writeFile(
+      path.join(tempRoot, '.claude', 'settings.json'),
+      JSON.stringify({ enabledPlugins: { 'tools@market': true } }),
+      'utf8',
+    );
+    await fs.writeFile(
+      path.join(tempRoot, '.claude', 'plugins', 'installed_plugins.json'),
+      JSON.stringify({ plugins: { 'tools@market': [{ installPath, version: '0.66.17' }] } }),
+      'utf8',
+    );
+
+    const pluginSkills = (await providerSkillsService.listProviderSkills('claude', { workspacePath: tempRoot }))
+      .filter((skill) => skill.scope === 'plugin')
+      .map((skill) => `${skill.command} ${skill.description}`)
+      .sort();
+    assert.deepEqual(pluginSkills, [
+      '/tools:ancient Ancient 0.63.0',
+      '/tools:planner Planner 0.66.17',
+      '/tools:retired Retired 0.66.10',
+    ]);
+  } finally {
+    restoreHomeDir();
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
+});

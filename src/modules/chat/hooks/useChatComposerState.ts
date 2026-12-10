@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ChangeEvent,
   ClipboardEvent,
@@ -31,6 +31,12 @@ import {
   writeDraftText,
 } from '@/shared/chatDrafts';
 import { escapeRegExp } from '@/modules/chat/utils/chatFormatting';
+import {
+  buildPlanApprovalNote,
+  buildPlanRevisionMessage,
+  isPlanRequest,
+  readPlanCommentsForClaude,
+} from '@/modules/chat/utils/planReview';
 import { describeBackgroundTask, ownBackgroundTasks, sendFitsLiveTurn } from '@/modules/chat/utils/backgroundTasks';
 import {
   addPendingSteer,
@@ -44,6 +50,10 @@ import { useInputHistory } from '@/modules/chat/hooks/useInputHistory';
 import { useSlashCommands } from '@/modules/chat/hooks/useSlashCommands';
 import { readRemoteControlWanted, setRemoteControlWanted } from '@/modules/chat/utils/remoteControl';
 import { writeSessionPermissionMode } from '@/modules/chat/utils/permissionModeStorage';
+
+const NO_PERMISSION_REQUESTS: PendingPermissionRequest[] = [];
+const NO_FILES: File[] = [];
+const NO_PERMISSION_MODES: PermissionMode[] = [];
 
 type UseChatComposerStateArgs = {
   selectedProject: Project | null;
@@ -80,7 +90,11 @@ type UseChatComposerStateArgs = {
   scrollToBottom: () => void;
   addMessage: (msg: ChatMessage) => void;
   setIsUserScrolledUp: (isScrolledUp: boolean) => void;
+  pendingPermissionRequests?: PendingPermissionRequest[];
   setPendingPermissionRequests: Dispatch<SetStateAction<PendingPermissionRequest[]>>;
+  // The modes a plan can be built in, and how to switch to one; without them a plan builds in the current mode.
+  availablePermissionModes?: PermissionMode[];
+  selectPermissionMode?: (mode: PermissionMode, options?: { applyToLiveTurn?: boolean }) => void;
 };
 
 type MentionableFile = {
@@ -250,7 +264,10 @@ export function useChatComposerState({
   scrollToBottom,
   addMessage,
   setIsUserScrolledUp,
+  pendingPermissionRequests = NO_PERMISSION_REQUESTS,
   setPendingPermissionRequests,
+  availablePermissionModes = NO_PERMISSION_MODES,
+  selectPermissionMode,
 }: UseChatComposerStateArgs) {
   const { t } = useTranslation('chat');
   // The composer text together with the chat scope it belongs to. They are one
@@ -284,12 +301,17 @@ export function useChatComposerState({
     };
   });
   const input = inputState.value;
-  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  // Attached files per chat scope, like the text drafts. Browser File objects cannot be
+  // stored, so these live only as long as the page.
+  const [attachedFilesByScope, setAttachedFilesByScope] = useState<ReadonlyMap<string, File[]>>(() => new Map());
   // Files the latest attach attempt refused. They never become attachments, so
   // the composer lists them in their own notice; without it a refused file just
   // vanishes from a multi-file pick.
   const [attachmentRejections, setAttachmentRejections] = useState<AttachmentRejection[]>([]);
   const [isTextareaExpanded, setIsTextareaExpanded] = useState(false);
+  // The project whose next new chat starts without context, so the switch is off in every other project.
+  // The server stores the choice on the session it creates.
+  const [noContextProjectId, setNoContextProjectId] = useState<string | null>(null);
   const [commandModalPayload, setCommandModalPayload] = useState<CommandModalPayload | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -305,6 +327,10 @@ export function useChatComposerState({
   >(null);
   const inputValueRef = useRef(input);
   const selectedProjectId = selectedProject?.projectId;
+  const noContext = noContextProjectId !== null && noContextProjectId === selectedProjectId;
+  const setNoContext = useCallback((enabled: boolean) => {
+    setNoContextProjectId(enabled ? selectedProjectId ?? null : null);
+  }, [selectedProjectId]);
   // Prefer the stable backend-allocated id (selectedSession.id) but fall back
   // to currentSessionId for a just-established session that hasn't been
   // handed back to the parent's `selectedSession` prop yet.
@@ -315,6 +341,46 @@ export function useChatComposerState({
   const draftScope = sessionKey ?? (selectedProjectId ? `project:${selectedProjectId}` : null);
   const draftScopeRef = useRef(draftScope);
   draftScopeRef.current = draftScope;
+  const attachedFiles = attachedFilesByScope.get(draftScope ?? '') ?? NO_FILES;
+
+  const updateAttachedFilesIn = useCallback((scope: string, next: SetStateAction<File[]>) => {
+    setAttachedFilesByScope((previous) => {
+      const current = previous.get(scope) ?? NO_FILES;
+      const files = typeof next === 'function' ? next(current) : next;
+      if (files === current) {
+        return previous;
+      }
+      const updated = new Map(previous);
+      if (files.length > 0) {
+        updated.set(scope, files);
+      } else {
+        updated.delete(scope);
+      }
+      return updated;
+    });
+  }, []);
+
+  // Acts on the chat open at call time, not at render time.
+  const setAttachedFiles = useCallback<Dispatch<SetStateAction<File[]>>>((next) => {
+    updateAttachedFilesIn(draftScopeRef.current ?? '', next);
+  }, [updateAttachedFilesIn]);
+
+  // A message that went out takes its files out of whichever chat holds them by now.
+  const removeAttachedFiles = useCallback((sent: File[]) => {
+    if (sent.length === 0) {
+      return;
+    }
+    setAttachedFilesByScope((previous) => {
+      const updated = new Map<string, File[]>();
+      for (const [scope, files] of previous) {
+        const kept = files.filter((file) => !sent.includes(file));
+        if (kept.length > 0) {
+          updated.set(scope, kept.length === files.length ? files : kept);
+        }
+      }
+      return updated;
+    });
+  }, []);
   // Composition is tracked on `window` in the capture phase rather than on the textarea, so a
   // composition that starts in one field and ends after focus moves still closes cleanly.
   const isComposingRef = useRef(false);
@@ -628,9 +694,14 @@ export function useChatComposerState({
   }, []);
 
   const resizeTextarea = useCallback((target: HTMLTextAreaElement) => {
+    // Collapsing the textarea to measure it would shrink the composer for one forced layout, which grows the
+    // transcript above it and clamps its scroll position up; holding the body's height keeps the transcript still.
+    const body = target.parentElement;
+    if (body) body.style.height = `${body.offsetHeight}px`;
     target.style.height = 'auto';
     const nextHeight = Math.max(22, target.scrollHeight);
     target.style.height = `${nextHeight}px`;
+    if (body) body.style.height = '';
 
     let lineHeight = textareaLineHeightRef.current;
     if (!lineHeight) {
@@ -807,10 +878,8 @@ export function useChatComposerState({
     async (durableDraft: QueuedDraft, queuedSessionKey: string | null, { fromComposer = true } = {}) => {
       const queuedFromOpenComposer = fromComposer
         && (!queuedSessionKey || sessionKeyRef.current === queuedSessionKey);
-      // Attachments are not kept per chat: the queued ones leave even when another chat is
-      // open now, or a send from there would take them along.
       if (fromComposer) {
-        setAttachedFiles((files) => files.filter((file) => !durableDraft.attachments.includes(file)));
+        removeAttachedFiles(durableDraft.attachments);
       }
       if (queuedFromOpenComposer) {
         setInput('');
@@ -862,18 +931,16 @@ export function useChatComposerState({
           const withTypedSince = (typedSince: string) => (
             [durableDraft.content, typedSince].filter((part) => part.trim()).join('\n\n')
           );
+          // The message's files go back to the chat it was queued for, open or not.
+          updateAttachedFilesIn(queuedSessionKey, (current) => [...durableDraft.attachments, ...current]);
           if (sessionKeyRef.current === queuedSessionKey) {
             const restored = withTypedSince(inputValueRef.current);
             setInput(restored);
             inputValueRef.current = restored;
-            // The message's files come back with it, also after a switch away and back
-            // and for a refused steer: all were taken from this composer.
-            setAttachedFiles((current) => [...durableDraft.attachments, ...current]);
             if (draftScopeRef.current) {
               writeDraftText(draftScopeRef.current, restored);
             }
           } else {
-            // Browser files cannot follow it into a composer that is not open.
             writeDraftText(queuedSessionKey, withTypedSince(readDraftText(queuedSessionKey)));
           }
           return;
@@ -903,7 +970,7 @@ export function useChatComposerState({
           : queuedCard.attachments,
       }));
     },
-    [addMessage, recordSentMessage, resetCommandMenuState, setInput, t],
+    [addMessage, recordSentMessage, removeAttachedFiles, resetCommandMenuState, setInput, t, updateAttachedFilesIn],
   );
 
   // Empties the composer and its saved draft once a message has gone out. The upload and
@@ -911,8 +978,7 @@ export function useChatComposerState({
   // message was typed in, and the chat open by then keeps its text.
   const clearComposerAfterSend = useCallback(
     (scope: string | null, targetSessionId: string | null, text: string, sentAttachments: File[]) => {
-      // Attachments are not kept per chat, so only the ones just sent go.
-      setAttachedFiles((files) => files.filter((file) => !sentAttachments.includes(file)));
+      removeAttachedFiles(sentAttachments);
       // A brand-new chat moves from its project scope to its allocated session id meanwhile.
       const stillOpen = draftScopeRef.current === scope || (!!targetSessionId && draftScopeRef.current === targetSessionId);
       if (!stillOpen) {
@@ -935,8 +1001,114 @@ export function useChatComposerState({
         textareaRef.current.style.height = 'auto';
       }
     },
-    [resetCommandMenuState, setInput],
+    [removeAttachedFiles, resetCommandMenuState, setInput],
   );
+
+  const handlePermissionDecision = useCallback(
+    (
+      requestIds: string | string[],
+      decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown; permissionMode?: PermissionMode },
+    ) => {
+      const ids = Array.isArray(requestIds) ? requestIds : [requestIds];
+      const validIds = ids.filter(Boolean);
+      if (validIds.length === 0) {
+        return;
+      }
+
+      validIds.forEach((requestId) => {
+        sendMessage({
+          type: 'chat.permission-response',
+          requestId,
+          allow: Boolean(decision?.allow),
+          updatedInput: decision?.updatedInput,
+          message: decision?.message,
+          rememberEntry: decision?.rememberEntry,
+          permissionMode: decision?.permissionMode,
+        });
+      });
+
+      setPendingPermissionRequests((previous) =>
+        previous.filter((request) => !validIds.includes(request.requestId)),
+      );
+    },
+    [sendMessage, setPendingPermissionRequests],
+  );
+
+  const pendingPlanRequest = useMemo(
+    () => pendingPermissionRequests.find(isPlanRequest) ?? null,
+    [pendingPermissionRequests],
+  );
+
+  // A message for the running turn that did not come from the composer box; it shows as pending until Claude reads it.
+  const sendSteerNote = useCallback((content: string) => {
+    if (!steerSessionId) throw new Error('Cannot send a message mid-turn without a session');
+    const options = buildSendOptions(content);
+    const steerId = crypto.randomUUID();
+    addPendingSteer({
+      steerId,
+      sessionId: steerSessionId,
+      content,
+      attachmentCount: 0,
+      resend: { content, attachments: [], uploadedAttachments: [], options },
+    });
+    sendMessage({ type: 'chat.steer', sessionId: steerSessionId, steerId, content, options: { ...options, attachments: [] } });
+  }, [buildSendOptions, sendMessage, steerSessionId]);
+
+  const reportPlanCommentsError = useCallback((error: unknown) => {
+    addMessage({
+      type: 'error',
+      content: `Could not read the plan comments: ${error instanceof Error ? error.message : String(error)}`,
+      timestamp: new Date(),
+    });
+  }, [addMessage]);
+
+  /** Sends the pending plan back for revision with the user's reply and the comments waiting for Claude. */
+  const revisePendingPlan = useCallback(async (reply: string): Promise<boolean> => {
+    if (!pendingPlanRequest) return false;
+    let comments: string;
+    try {
+      comments = await readPlanCommentsForClaude(steerSessionId);
+    } catch (error) {
+      reportPlanCommentsError(error);
+      return false;
+    }
+    handlePermissionDecision(pendingPlanRequest.requestId, { allow: false, message: buildPlanRevisionMessage(reply, comments) });
+    return true;
+  }, [handlePermissionDecision, pendingPlanRequest, reportPlanCommentsError, steerSessionId]);
+
+  /**
+   * Approves the pending plan and builds it in auto mode, where the provider offers it. An approval carries no
+   * text, so the composer text and the comments waiting for Claude follow as a message Claude reads next.
+   */
+  const buildPendingPlan = useCallback(async () => {
+    if (!pendingPlanRequest) return;
+    const note = inputValueRef.current;
+    const scope = draftScopeRef.current;
+    let comments: string;
+    try {
+      comments = await readPlanCommentsForClaude(steerSessionId);
+    } catch (error) {
+      reportPlanCommentsError(error);
+      return;
+    }
+    const buildMode = availablePermissionModes.includes('auto') && selectPermissionMode ? 'auto' : undefined;
+    if (buildMode) {
+      selectPermissionMode?.(buildMode, { applyToLiveTurn: false });
+    }
+    handlePermissionDecision(pendingPlanRequest.requestId, { allow: true, permissionMode: buildMode });
+    const approvalNote = buildPlanApprovalNote(note, comments);
+    if (approvalNote) sendSteerNote(approvalNote);
+    if (note.trim()) clearComposerAfterSend(scope, steerSessionId, note, []);
+  }, [
+    availablePermissionModes,
+    clearComposerAfterSend,
+    handlePermissionDecision,
+    pendingPlanRequest,
+    reportPlanCommentsError,
+    selectPermissionMode,
+    sendSteerNote,
+    steerSessionId,
+  ]);
 
   const submitMessage = useCallback(
     async (
@@ -961,6 +1133,14 @@ export function useChatComposerState({
       // The chat this send belongs to: the upload and session allocation below can outlast a
       // chat switch, and the cleanup at the end must not empty whichever chat is open by then.
       const submittedScope = draftScopeRef.current;
+
+      // While a plan waits for approval, a reply asks for a revised plan. Attachments stay in the composer.
+      if (pendingPlanRequest && !queuedSubmission && !currentInput.trimStart().startsWith('/')) {
+        if (await revisePendingPlan(currentInput)) {
+          clearComposerAfterSend(submittedScope, steerSessionId, currentInput, []);
+        }
+        return;
+      }
 
       // A turn is already in flight: stash this message instead of sending it.
       // Upload attached files now so the queued record contains durable image
@@ -1098,6 +1278,7 @@ export function useChatComposerState({
             provider,
             projectPath: resolvedProjectPath,
             initialMessage: messageContent,
+            noContext: provider === 'claude' && noContext,
           });
           if (!response.ok) {
             throw new Error(`Failed to create session (${response.status})`);
@@ -1132,6 +1313,7 @@ export function useChatComposerState({
           return;
         }
 
+        setNoContextProjectId(null);
         // Before the navigation below, which reads the new chat's mode from its own key.
         writeSessionPermissionMode(targetSessionId, resolvePermissionModeForProvider(provider, permissionMode));
         onSessionEstablished?.(targetSessionId, {
@@ -1247,11 +1429,14 @@ export function useChatComposerState({
       steerSessionId,
       executeCommand,
       isLoading,
+      noContext,
       onSessionProcessing,
       onSessionEstablished,
+      pendingPlanRequest,
       permissionMode,
       provider,
       queueMessage,
+      revisePendingPlan,
       resolvePermissionModeForProvider,
       recordSentMessage,
       resetCommandMenuState,
@@ -1594,6 +1779,13 @@ export function useChatComposerState({
           return;
         }
 
+        // Builds a waiting plan; with Ctrl+Enter already the send key, Shift is added to tell the two apart.
+        if (pendingPlanRequest && (event.ctrlKey || event.metaKey) && event.shiftKey === Boolean(sendByCtrlEnter)) {
+          event.preventDefault();
+          void buildPendingPlan();
+          return;
+        }
+
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
           event.preventDefault();
           handleSubmit(event);
@@ -1615,11 +1807,13 @@ export function useChatComposerState({
     [
       canAbortSession,
       cyclePermissionMode,
+      buildPendingPlan,
       handleAbortSession,
       handleCommandMenuKeyDown,
       handleFileMentionsKeyDown,
       handleHistoryKeyDown,
       handleSubmit,
+      pendingPlanRequest,
       sendByCtrlEnter,
       stopByEscape,
       showCommandMenu,
@@ -1652,36 +1846,6 @@ export function useChatComposerState({
       return grantClaudeToolPermission(suggestion.entry);
     },
     [provider],
-  );
-
-  const handlePermissionDecision = useCallback(
-    (
-      requestIds: string | string[],
-      decision: { allow?: boolean; message?: string; rememberEntry?: string | null; updatedInput?: unknown; permissionMode?: PermissionMode },
-    ) => {
-      const ids = Array.isArray(requestIds) ? requestIds : [requestIds];
-      const validIds = ids.filter(Boolean);
-      if (validIds.length === 0) {
-        return;
-      }
-
-      validIds.forEach((requestId) => {
-        sendMessage({
-          type: 'chat.permission-response',
-          requestId,
-          allow: Boolean(decision?.allow),
-          updatedInput: decision?.updatedInput,
-          message: decision?.message,
-          rememberEntry: decision?.rememberEntry,
-          permissionMode: decision?.permissionMode,
-        });
-      });
-
-      setPendingPermissionRequests((previous) =>
-        previous.filter((request) => !validIds.includes(request.requestId)),
-      );
-    },
-    [sendMessage, setPendingPermissionRequests],
   );
 
   const [isInputFocused, setIsInputFocused] = useState(false);
@@ -1721,6 +1885,7 @@ export function useChatComposerState({
         provider,
         projectPath: selectedProject.fullPath || selectedProject.path || '',
         initialMessage: '',
+        noContext,
       });
       if (!response.ok) {
         throw new Error(`Failed to create session (${response.status})`);
@@ -1740,6 +1905,7 @@ export function useChatComposerState({
       return;
     }
 
+    setNoContextProjectId(null);
     const options = buildSendOptions('');
     setRemoteControlWanted(sessionId, true);
     if (typeof options.permissionMode === 'string') {
@@ -1747,10 +1913,12 @@ export function useChatComposerState({
     }
     onSessionEstablished?.(sessionId, { provider, project: selectedProject, summary: sessionName });
     sendMessage({ type: 'chat.start-remote-control', sessionId, options: { ...options, remoteControl: true } });
-  }, [addMessage, buildSendOptions, onSessionEstablished, provider, selectedProject, sendMessage]);
+  }, [addMessage, buildSendOptions, noContext, onSessionEstablished, provider, selectedProject, sendMessage]);
 
   return {
     startRemoteControlChat,
+    noContext,
+    setNoContext,
     input,
     setInput,
     editingAnchorId,
@@ -1801,6 +1969,9 @@ export function useChatComposerState({
     isStoppingSession: stoppingSessionId !== null
       && stoppingSessionId === (selectedSession?.id || currentSessionId || null),
     handlePermissionDecision,
+    pendingPlanRequest,
+    revisePendingPlan,
+    buildPendingPlan,
     handleGrantToolPermission,
     handleInputFocusChange,
     isInputFocused,

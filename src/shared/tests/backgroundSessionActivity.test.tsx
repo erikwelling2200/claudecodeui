@@ -134,7 +134,7 @@ test('a poll that changes what it says about a listed task is not dropped as a r
 
 test('whether the held process can take a turn comes from the turn\'s end and the poll, not from a task settling', () => {
   const { result } = renderHook(() => useSessionProtection());
-  const terms = { effort: null, bypassPermissions: false, planMode: false, allowedTools: [], disallowedTools: [] };
+  const terms = { effort: null, allowedTools: [], disallowedTools: [] };
   const first = task();
   const second = task({ taskId: 'a2', toolUseId: 'toolu_agent_2', taskType: 'local_agent', description: 'Survey' });
 

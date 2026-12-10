@@ -5,7 +5,12 @@ import type { FileSearchProvider } from '@/modules/code-editor/utils/fileSearch'
 const MATCH_HIGHLIGHT_NAME = 'file-find-match';
 const CURRENT_HIGHLIGHT_NAME = 'file-find-current';
 
-const supportsHighlights = (): boolean => typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
+// Highlights belong to a window, and the file may be shown in an editor window rather than the main page.
+const getHighlightApi = (root: HTMLElement) => {
+  const view = root.ownerDocument.defaultView as (Window & typeof globalThis) | null;
+  if (!view || typeof view.CSS === 'undefined' || !('highlights' in view.CSS) || typeof view.Highlight === 'undefined') return null;
+  return { registry: view.CSS.highlights, Highlight: view.Highlight };
+};
 
 const isVisibleTextNode = (node: Node): boolean => {
   const parent = node.parentElement;
@@ -23,18 +28,20 @@ export const createDomTextSearchProvider = (root: HTMLElement): FileSearchProvid
   let ranges: Range[] = [];
 
   const paint = (current: number) => {
-    if (!supportsHighlights()) return;
-    CSS.highlights.set(MATCH_HIGHLIGHT_NAME, new Highlight(...ranges));
+    const api = getHighlightApi(root);
+    if (!api) return;
+    api.registry.set(MATCH_HIGHLIGHT_NAME, new api.Highlight(...ranges));
     const currentRange = ranges[current];
-    if (currentRange) CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, new Highlight(currentRange));
-    else CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+    if (currentRange) api.registry.set(CURRENT_HIGHLIGHT_NAME, new api.Highlight(currentRange));
+    else api.registry.delete(CURRENT_HIGHLIGHT_NAME);
   };
 
   const clear = () => {
     ranges = [];
-    if (!supportsHighlights()) return;
-    CSS.highlights.delete(MATCH_HIGHLIGHT_NAME);
-    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+    const api = getHighlightApi(root);
+    if (!api) return;
+    api.registry.delete(MATCH_HIGHLIGHT_NAME);
+    api.registry.delete(CURRENT_HIGHLIGHT_NAME);
   };
 
   return {
@@ -45,12 +52,12 @@ export const createDomTextSearchProvider = (root: HTMLElement): FileSearchProvid
         return 0;
       }
       ranges = [];
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = node.textContent ?? '';
         if (!text || !isVisibleTextNode(node)) continue;
         for (const match of findTextMatches(text, pattern)) {
-          const range = document.createRange();
+          const range = root.ownerDocument.createRange();
           range.setStart(node, match.from);
           range.setEnd(node, match.to);
           ranges.push(range);

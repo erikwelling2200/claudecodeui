@@ -3,7 +3,7 @@ import {
   getStoredAuthToken,
   storeAuthToken,
 } from '@/shared/authToken';
-import type { GitTarget, LockstepGroup } from '@/shared/types';
+import type { CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
@@ -323,8 +323,9 @@ export const api = {
   scheduledMessages: {
     list: (sessionId?: string) =>
       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
-    create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+    create: (body: { sessionId: string; content: string; scheduledFor?: string; trigger?: string; options?: unknown }) =>
       post('/api/scheduled-messages', body),
+    triggers: (sessionId: string) => get(`/api/scheduled-messages/triggers${query({ sessionId })}`),
     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
   },
 
@@ -512,6 +513,22 @@ export const api = {
     sessionWorktrees: (sessionId: string) => get(`/api/worktree-claims/session-worktrees${query({ session: sessionId })}`),
   },
 
+  comments: {
+    list: (targetKind: string, targetKey: string) => get(`/api/comments${query({ kind: targetKind, key: targetKey })}`),
+    // The open threads as plain text for Claude; awaitingOnly keeps the threads where the user wrote last.
+    formatForClaude: (targetKind: string, targetKey: string, awaitingOnly: boolean) =>
+      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`),
+    createThread: (targetKind: string, targetKey: string, anchor: CommentAnchor, body: string) =>
+      post('/api/comments/threads', { targetKind, targetKey, anchor, body }),
+    reply: (threadId: number, body: string) => post(`/api/comments/threads/${threadId}/messages`, { body }),
+    setStatus: (threadId: number, status: CommentThreadStatus) => patch(`/api/comments/threads/${threadId}`, { status }),
+    remove: (threadId: number) => del(`/api/comments/threads/${threadId}`),
+  },
+
+  sessionBranches: {
+    list: (sessionId: string) => get(`/api/session-branches${query({ session: sessionId })}`),
+  },
+
   sessionTasks: {
     list: (sessionId: string) => get(`/api/session-tasks${query({ session: sessionId })}`),
   },
@@ -545,6 +562,8 @@ export const api = {
       provider: string;
       projectPath: string;
       initialMessage?: unknown;
+      /** Starts the chat without CLAUDE.md, settings, hooks or appended instructions. */
+      noContext?: boolean;
     }) => post('/api/providers/sessions', payload),
     sessionMessages: (
       sessionId: string,

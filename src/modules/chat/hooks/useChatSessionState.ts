@@ -502,6 +502,35 @@ export function useChatSessionState({
     container.scrollTop = container.scrollHeight;
   }, []);
 
+  // The composer growing (a wrapped line, an attachment) shrinks the transcript without a scroll event, which
+  // would hide its last lines from a user who is following the bottom. Checked after every render because the
+  // scroll container mounts only once a chat is open.
+  const observedScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerObserverRef = useRef<ResizeObserver | null>(null);
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (container === observedScrollContainerRef.current) return;
+    scrollContainerObserverRef.current?.disconnect();
+    scrollContainerObserverRef.current = null;
+    observedScrollContainerRef.current = container;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+
+    let lastHeight = container.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const height = container.clientHeight;
+      if (height < lastHeight && !isUserScrolledUpRef.current) container.scrollTop = container.scrollHeight;
+      lastHeight = height;
+    });
+    observer.observe(container);
+    scrollContainerObserverRef.current = observer;
+  });
+
+  useEffect(() => () => {
+    scrollContainerObserverRef.current?.disconnect();
+    scrollContainerObserverRef.current = null;
+    observedScrollContainerRef.current = null;
+  }, []);
+
   const scrollToBottomAndReset = useCallback(() => {
     scrollToBottom();
     if (allMessagesLoaded) {

@@ -4,6 +4,12 @@ import { getConnection } from '@/modules/database/connection.js';
 
 export type ScheduledMessageStatus = 'pending' | 'sent' | 'failed' | 'cancelled';
 
+/**
+ * What decides when a message goes: a fixed time, two minutes before the chat's prompt cache expires (moved along by
+ * every turn that settles before then), or just after the plan's session usage window resets.
+ */
+export type ScheduledMessageTrigger = 'time' | 'cache_expiry' | 'usage_reset';
+
 export type ScheduledMessageRow = {
   id: string;
   user_id: number;
@@ -11,6 +17,7 @@ export type ScheduledMessageRow = {
   content: string;
   options: string;
   scheduled_for: string;
+  trigger_kind: ScheduledMessageTrigger;
   status: ScheduledMessageStatus;
   failure_reason: string | null;
   created_at: string;
@@ -18,7 +25,7 @@ export type ScheduledMessageRow = {
 };
 
 const COLUMNS =
-  'id, user_id, session_id, content, options, scheduled_for, status, failure_reason, created_at, updated_at';
+  'id, user_id, session_id, content, options, scheduled_for, trigger_kind, status, failure_reason, created_at, updated_at';
 
 export const scheduledMessagesDb = {
   create(input: {
@@ -27,13 +34,14 @@ export const scheduledMessagesDb = {
     content: string;
     options: unknown;
     scheduledFor: Date;
+    trigger?: ScheduledMessageTrigger;
   }): ScheduledMessageRow {
     const db = getConnection();
     const id = randomUUID();
 
     db.prepare(
-      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`
+      `INSERT INTO scheduled_messages (id, user_id, session_id, content, options, scheduled_for, trigger_kind, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`
     ).run(
       id,
       input.userId,
@@ -41,6 +49,7 @@ export const scheduledMessagesDb = {
       input.content,
       JSON.stringify(input.options ?? {}),
       input.scheduledFor.toISOString(),
+      input.trigger ?? 'time',
     );
 
     return db.prepare(`SELECT ${COLUMNS} FROM scheduled_messages WHERE id = ?`).get(id) as ScheduledMessageRow;
@@ -125,6 +134,16 @@ export const scheduledMessagesDb = {
       ).run(row.id);
       return row;
     })();
+  },
+
+  /** Moves a session's pending messages with this trigger to a new time; returns how many moved. */
+  reschedulePending(sessionId: string, trigger: ScheduledMessageTrigger, scheduledFor: Date): number {
+    return getConnection()
+      .prepare(
+        `UPDATE scheduled_messages SET scheduled_for = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE session_id = ? AND trigger_kind = ? AND status = 'pending'`
+      )
+      .run(scheduledFor.toISOString(), sessionId, trigger).changes;
   },
 
   markFailed(id: string, reason: string): void {

@@ -436,12 +436,11 @@
   "cancel": "Cancel",
   "worktreeClaims": {
     "detached": "detached",
-    "changed": "{{count}} changed",
-    "lastCommitBranch": "Last commit on {{branch}}",
     "sidebar": {
       "title": "Worktrees",
       "release": "Release",
       "freeAt": "Free at {{time}}",
+      "lastEdits": "Last edits",
       "resize": "Resize side panel",
       "close": "Close side panel",
       "open": "Open side panel"
@@ -476,5 +475,17 @@
     "showMore": "Show more",
     "showLess": "Show less",
     "jump": "Scroll to this message"
+  },
+  "comments": {
+    "add": "Comment",
+    "reply": "Reply",
+    "cancel": "Cancel",
+    "resolve": "Resolve",
+    "reopen": "Reopen",
+    "delete": "Delete",
+    "you": "You",
+    "outdated": "outdated",
+    "resolvedCount_one": "{{count}} resolved",
+    "resolvedCount_other": "{{count}} resolved"
   }
 }

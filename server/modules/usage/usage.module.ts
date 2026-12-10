@@ -79,5 +79,8 @@ function sendContextlessPing(prompt: string): Promise<string> {
 /** Used by the server entrypoint to start and stop the workday ping, and by the usage routes to configure it. */
 export const workdayPing = createWorkdayPingService({ config: appConfigDb, sendPing: sendContextlessPing });
 
+/** Used by scheduled messages to time a send after the plan's session window resets. */
+export const readUsageLimits = () => usageService.getUsage().limits;
+
 /** Used by the server entrypoint to mount the authenticated plan-usage endpoints. */
 export const usageRoutes = createUsageRouter(usageService, usageLogin, claudeBilling, claudeCredit, workdayPing, claudeAccounts);

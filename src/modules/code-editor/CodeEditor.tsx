@@ -26,6 +26,7 @@ import CodeEditorSurface from '@/modules/code-editor/CodeEditorSurface';
 import CodeEditorBinaryFile from '@/modules/code-editor/CodeEditorBinaryFile';
 import CodeEditorMediaPreview from '@/modules/code-editor/CodeEditorMediaPreview';
 import CodeEditorExternalChangeDialog from '@/modules/code-editor/CodeEditorExternalChangeDialog';
+import { useEditorDocument } from '@/modules/code-editor/window/EditorDocumentContext';
 
 type CodeEditorProps = {
   file: CodeEditorFile;
@@ -36,12 +37,13 @@ type CodeEditorProps = {
   isSidebar?: boolean;
   isExpanded?: boolean;
   onToggleExpand?: (() => void) | null;
-  onPopOut?: (() => void) | null;
+  onOpenInWindow?: (() => void) | null;
+  onMoveToMainWindow?: (() => void) | null;
   // Opens another file at a 1-based line and 0-based character; go to definition and find references use it to leave this file.
   onOpenLocation?: (filePath: string, line: number, character: number) => void;
   // The line to reveal; a new object per request, so the same line can be asked for twice.
   gotoTarget?: CodeEditorGotoTarget | null;
-  // Only the visible tab answers the document-wide Ctrl+S; hidden tabs stay mounted to keep their buffers.
+  // Only the visible tab answers its window's Ctrl+S; hidden tabs stay mounted to keep their buffers.
   isActive?: boolean;
   // The open-file tabs, drawn above this file's header in every layout.
   tabStrip?: ReactNode;
@@ -59,7 +61,8 @@ export default function CodeEditor({
   isSidebar = false,
   isExpanded = false,
   onToggleExpand = null,
-  onPopOut = null,
+  onOpenInWindow = null,
+  onMoveToMainWindow = null,
   onOpenLocation,
   gotoTarget = null,
   isActive = true,
@@ -79,6 +82,7 @@ export default function CodeEditor({
 
   // The code editor follows the app-wide theme; it has no theme of its own.
   const { isDarkMode } = useTheme();
+  const editorDocument = useEditorDocument();
 
   const {
     wordWrap,
@@ -104,6 +108,7 @@ export default function CodeEditor({
     file,
     projectPath,
     watchForExternalChanges: isActive,
+    editorDocument,
   });
 
   // Cleared on unmount so a closed editor can never block the next open.
@@ -256,6 +261,7 @@ export default function CodeEditor({
     onSave: handleSave,
     dependency: content,
     enabled: isActive,
+    editorDocument,
   });
 
   if (loading) {
@@ -282,7 +288,8 @@ export default function CodeEditor({
     isExpanded,
     isFullscreen,
     onToggleExpand,
-    onPopOut,
+    onOpenInWindow,
+    onMoveToMainWindow,
     onToggleFullscreen: () => setIsFullscreen((previous) => !previous),
   };
 

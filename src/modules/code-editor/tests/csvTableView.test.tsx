@@ -79,16 +79,16 @@ test('Escape abandons a cell edit and the text view shows the same buffer', asyn
   assert.equal(editor.value, 'name;city\n"Ann";Utrecht\nBob;Delft\n');
 });
 
-test('the docked table view has the shared open-in-modal and fullscreen toggles', async () => {
-  const onPopOut = vi.fn();
+test('the docked table view has the shared open-in-window and fullscreen toggles', async () => {
+  const onOpenInWindow = vi.fn();
   const onToggleExpand = vi.fn();
-  render(<CodeEditor file={file} isSidebar onPopOut={onPopOut} onToggleExpand={onToggleExpand} />);
+  render(<CodeEditor file={file} isSidebar onOpenInWindow={onOpenInWindow} onToggleExpand={onToggleExpand} />);
   await screen.findByText('Utrecht');
 
-  fireEvent.click(screen.getByTitle('Open in modal'));
+  fireEvent.click(screen.getByTitle('Open in new window'));
   // No i18n instance is initialised here, so a label without a default renders as its key.
   fireEvent.click(screen.getByTitle('actions.fullscreen'));
 
-  assert.equal(onPopOut.mock.calls.length, 1);
+  assert.equal(onOpenInWindow.mock.calls.length, 1);
   assert.equal(onToggleExpand.mock.calls.length, 1);
 });

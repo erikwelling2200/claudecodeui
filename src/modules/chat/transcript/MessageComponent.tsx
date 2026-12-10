@@ -4,7 +4,8 @@ import { GitBranchIcon, PencilIcon } from 'lucide-react';
 
 import type { ChatMessage, ClaudePermissionSuggestion, PermissionGrantResult, LLMProvider,DiffLine,Project } from '@/shared/types';
 import { formatUsageLimitText, stripProposedPlanEnvelope } from '@/modules/chat/utils/chatFormatting';
-import { ToolRenderer, ToolErrorDisplay, SubagentPanel, WorkflowPanel, shouldHideToolResult } from '@/modules/chat/tools';
+import { ToolRenderer, ToolErrorDisplay, PlanRevisionNote, SubagentPanel, WorkflowPanel, shouldHideToolResult } from '@/modules/chat/tools';
+import { isPlanTool, parsePlanRevisionRequest } from '@/modules/chat/utils/planReview';
 import { LLMProviderLogo } from '@/shared/ui';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/modules/chat/transcript/Reasoning';
 import ChatMessageImages from '@/modules/chat/transcript/ChatMessageImages';
@@ -68,6 +69,13 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
     if (findRevealRequest === 0) return;
     for (const details of messageRef.current?.querySelectorAll<HTMLDetailsElement>('details:not([open])') ?? []) details.open = true;
   }, [findRevealRequest]);
+  // A plan the user sent back is a rejected tool call, but it reads as a request, not a failure.
+  const planRevision = useMemo(
+    () => (message.toolResult?.isError && isPlanTool(message.toolName || '')
+      ? parsePlanRevisionRequest(String(message.toolResult.content || ''))
+      : null),
+    [message.toolName, message.toolResult],
+  );
   const userCopyContent = String(message.content || '');
   const formattedMessageContent = useMemo(
     () => {
@@ -344,7 +352,11 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
 
                 {/* Tool Result Section — Bash renders its output inside the command row above. */}
                 {message.toolResult && message.toolName !== 'Bash' && !shouldHideToolResult(message.toolName || 'UnknownTool', message.toolResult) && (
-                  message.toolResult.isError ? (
+                  planRevision ? (
+                    <div id={`tool-result-${message.toolId}`} className="scroll-mt-4">
+                      <PlanRevisionNote request={planRevision} />
+                    </div>
+                  ) : message.toolResult.isError ? (
                     // Error results — collapsed red row that expands to the content
                     <div id={`tool-result-${message.toolId}`} className="scroll-mt-4">
                       <ToolErrorDisplay

@@ -125,7 +125,12 @@
   },
   "plan": {
     "viewPlan": "📋 View implementation plan",
-    "title": "Implementation Plan"
+    "title": "Implementation Plan",
+    "askClaudeAboutComments": "Ask Claude to read comments ({{count}})",
+    "commentCounts": "{{open}} open · {{resolved}} resolved",
+    "revisionRequested": "Revision requested",
+    "revisionComments_one": "{{count}} comment",
+    "revisionComments_other": "{{count}} comments"
   },
   "usageLimit": {
     "resetAt": "Claude usage limit reached. Your limit will reset at **{{time}} {{timezone}}** - {{date}}"
@@ -175,7 +180,8 @@
       "ctrlEnter": "Ctrl+Enter to send • Shift+Enter for new line • Tab to change modes • / for slash commands",
       "enter": "Enter to send • Shift+Enter for new line • Tab to change modes • / for slash commands",
       "queue": "Enter to queue your next message",
-      "appendQueued": "Enter to add to the queued message"
+      "appendQueued": "Enter to add to the queued message",
+      "planPending": "Enter to revise the plan · {{shortcut}} to build it"
     },
     "clickToChangeMode": "Click to change permission mode (or press Tab in input)",
     "showAllCommands": "Show all commands",
@@ -191,6 +197,7 @@
     "keepCacheWarmAfterTurn": "Pings start after the next turn",
     "keepCacheWarmLastPing": "Last ping {{time}}: {{read}} cached, {{written}} written",
     "keepCacheWarmLastPingFailed": "Last ping {{time}} failed: {{error}}",
+    "keepCacheWarmStoppedByMiss": "Stopped at {{time}}: the ping missed the cache ({{read}} cached, {{written}} written). Click to keep warm again",
     "clearInput": "Clear input",
     "scrollToBottom": "Scroll to bottom",
     "queue": {
@@ -211,7 +218,9 @@
       "cancel": "Cancel pending message",
       "attachments_one": "{{count}} file attached",
       "attachments_other": "{{count}} files attached"
-    }
+    },
+    "buildPlan": "Build",
+    "revisePlan": "Revise plan"
   },
   "composer": {
     "primaryFolderOnly": "{{provider}} only sees {{folder}}",
@@ -230,6 +239,7 @@
     }
   },
   "providerSelection": {
+    "noContext": "Without context",
     "title": "Choose Your AI Assistant",
     "description": "Select a provider to start a new conversation",
     "selectModel": "Select Model",
@@ -405,7 +415,11 @@
       "480": "In 8 hours",
       "1440": "Tomorrow"
     },
+    "beforeCacheExpires": "Before the cache expires",
+    "afterUsageResets": "After session usage resets",
     "pending": "Scheduled for {{when}}",
+    "pendingCacheExpiry": "Before the cache expires, {{when}}",
+    "pendingUsageReset": "After session usage resets, {{when}}",
     "failed": "Not sent — {{reason}}",
     "cancel": "Cancel scheduled message",
     "dismiss": "Dismiss failure notice"

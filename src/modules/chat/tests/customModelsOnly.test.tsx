@@ -342,6 +342,8 @@ test('the model picker says which providers list only your models', () => {
         tasksEnabled={false}
         isTaskMasterInstalled={null}
         setInput={() => {}}
+        noContext={null}
+        onNoContextChange={() => {}}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /Click to change model/ }));

@@ -237,7 +237,7 @@ test('a turn sent while background work runs goes into the live process', async 
   await withHeldSession('app-live-deliver', async ({ script, queries, first, send }) => {
     // The client is told, on the turn's end and in the running list, that the next turn can go in.
     assert.deepEqual(first.completes()[0]?.liveTurn, {
-      effort: null, bypassPermissions: false, planMode: false, allowedTools: [], disallowedTools: [],
+      effort: null, allowedTools: [], disallowedTools: [],
     });
     assert.ok(listClaudeSDKBackgroundWork().find((entry) => entry.sessionId === 'app-live-deliver')?.liveTurn);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-deliver', {}), true);
@@ -286,14 +286,33 @@ test('a model or permission mode change is applied to the live process', async (
   });
 });
 
-test('a turn may allow more tools than the launch, but not fewer, and keep the launch effort and modes', async () => {
+test('a turn may allow more tools than the launch, but not fewer, and keep the launch effort', async () => {
   await withHeldSession('app-live-tools', async () => {
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: ['Read', 'Bash(git:*)'], disallowedTools: [] } }), true);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: [], disallowedTools: [] } }), false);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: ['Read'], disallowedTools: ['Write'] } }), false);
-    assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { permissionMode: 'bypassPermissions', toolsSettings: { allowedTools: ['Read'] } }), false);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { effort: 'high', toolsSettings: { allowedTools: ['Read'] } }), false);
   }, { toolsSettings: { allowedTools: ['Read'], disallowedTools: [] } });
+});
+
+test('any permission mode goes into the live process, plan and bypass included', async () => {
+  await withHeldSession('app-live-modes', async () => {
+    for (const permissionMode of ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']) {
+      assert.equal(acceptsClaudeSDKLiveTurn('app-live-modes', { permissionMode }), true, permissionMode);
+    }
+    assert.equal(acceptsClaudeSDKLiveTurn('app-live-modes', { toolsSettings: { skipPermissions: true } }), true, 'skip permissions');
+  }, { permissionMode: 'plan' });
+});
+
+test('a turn that leaves plan mode for bypass switches the live process', async () => {
+  await withHeldSession('app-live-bypass', async ({ script, queries, send }) => {
+    const second = send('build it', { permissionMode: 'bypassPermissions' });
+    await waitFor(() => script.prompts.length === 2);
+    assert.equal(queries(), 1, 'no new process');
+    assert.deepEqual(script.calls, ['setPermissionMode:bypassPermissions']);
+    script.emit(result());
+    await second.run;
+  }, { permissionMode: 'plan' });
 });
 
 test('an option only a launch can set starts a new process, as before', async () => {

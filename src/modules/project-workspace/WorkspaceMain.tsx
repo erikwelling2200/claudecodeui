@@ -14,7 +14,7 @@ import type { AppTab, DirectoryRevealRequest, Project, ProjectSession, SessionEs
 import { useSetUiPreference, useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import { useFileOpenResolver, useFileReferenceResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
-import { EditorSidebar, useEditorSidebar } from '@/modules/code-editor';
+import { EditorSidebar, MAIN_EDITOR_WINDOW, useEditorSidebar } from '@/modules/code-editor';
 import WorkspaceHeader from '@/modules/project-workspace/WorkspaceHeader';
 import WorkspaceStateView from '@/modules/project-workspace/WorkspaceStateView';
 import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBoundary';
@@ -92,7 +92,9 @@ function WorkspaceMain({
 
   const {
     tabs: editorTabs,
-    activeTabKey: activeEditorTabKey,
+    activeTabKeys: activeEditorTabKeys,
+    windowIds: editorWindowIds,
+    windowFocusRequest: editorWindowFocusRequest,
     dirtyTabKeys: dirtyEditorTabKeys,
     editorWidth,
     editorExpanded,
@@ -101,6 +103,8 @@ function WorkspaceMain({
     handleFileOpen,
     handleActivateTab: handleActivateEditorTab,
     handleCloseTab: handleCloseEditorTab,
+    handleMoveTab: handleMoveEditorTab,
+    handleWindowClosed: handleEditorWindowClosed,
     handleToggleEditorExpand,
     handleToggleEditorHidden,
     handleResizeStart,
@@ -204,7 +208,7 @@ function WorkspaceMain({
         isMobile={isMobile}
         onMenuClick={onMenuClick}
         onRenameSession={onRenameSession}
-        editorToggle={editorTabs.length > 0 ? { hidden: editorHidden, onToggle: handleToggleEditorHidden } : null}
+        editorToggle={editorTabs.some((tab) => tab.windowId === MAIN_EDITOR_WINDOW) ? { hidden: editorHidden, onToggle: handleToggleEditorHidden } : null}
       />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -299,7 +303,9 @@ function WorkspaceMain({
 
         <EditorSidebar
           tabs={editorTabs}
-          activeTabKey={activeEditorTabKey}
+          activeTabKeys={activeEditorTabKeys}
+          windowIds={editorWindowIds}
+          windowFocusRequest={editorWindowFocusRequest}
           dirtyTabKeys={dirtyEditorTabKeys}
           isMobile={isMobile}
           editorExpanded={editorExpanded}
@@ -309,6 +315,8 @@ function WorkspaceMain({
           onResizeStart={handleResizeStart}
           onActivateTab={handleActivateEditorTab}
           onCloseTab={handleCloseEditorTab}
+          onMoveTab={handleMoveEditorTab}
+          onWindowClosed={handleEditorWindowClosed}
           onToggleEditorExpand={handleToggleEditorExpand}
           onUnsavedChangesChange={handleUnsavedChangesChange}
           projectPath={selectedProject.path}

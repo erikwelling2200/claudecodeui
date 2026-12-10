@@ -2,6 +2,8 @@ import { Database } from 'better-sqlite3';
 
 import {
   APP_CONFIG_TABLE_SCHEMA_SQL,
+  COMMENT_MESSAGES_TABLE_SCHEMA_SQL,
+  COMMENT_THREADS_TABLE_SCHEMA_SQL,
   LAST_SCANNED_AT_SQL,
   NOTIFICATION_CHANNEL_ENDPOINTS_TABLE_SCHEMA_SQL,
   PROJECT_FOLDERS_TABLE_SCHEMA_SQL,
@@ -9,6 +11,7 @@ import {
   PROVIDER_MODELS_TABLE_SCHEMA_SQL,
   PUSH_SUBSCRIPTIONS_TABLE_SCHEMA_SQL,
   SESSION_DRAFTS_TABLE_SCHEMA_SQL,
+  SESSION_BRANCHES_TABLE_SCHEMA_SQL,
   SESSION_WORKTREES_TABLE_SCHEMA_SQL,
   SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL,
   SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL,
@@ -460,10 +463,22 @@ const addRemoteControlColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'remote_control', 'INTEGER NOT NULL DEFAULT 0');
 };
 
+/** Adds the `no_context` column that records whether a chat runs without CLAUDE.md, settings and appended instructions. */
+const addNoContextColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'sessions', columnNames, 'no_context', 'INTEGER NOT NULL DEFAULT 0');
+};
+
 /** Adds the `cache_keepalive_until` column that records until when a chat's prompt cache is kept warm. */
 const addCacheKeepaliveColumn = (db: Database): void => {
   const columnNames = getTableInfo(db, 'sessions').map((column) => column.name);
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'cache_keepalive_until', 'TEXT');
+};
+
+/** Adds the `trigger_kind` column that says whether a scheduled message waits for a time, the cache's expiry or a usage reset. */
+const addScheduledMessageTriggerColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'scheduled_messages').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'trigger_kind', "TEXT NOT NULL DEFAULT 'time'");
 };
 
 /** Adds the `isStarred` column that pins a chat to the top of its project. */
@@ -652,6 +667,10 @@ export const runMigrations = (db: Database) => {
     db.exec(USER_PREFERENCES_TABLE_SCHEMA_SQL);
     db.exec(SESSION_DRAFTS_TABLE_SCHEMA_SQL);
     db.exec(SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL);
+    db.exec(COMMENT_THREADS_TABLE_SCHEMA_SQL);
+    db.exec(COMMENT_MESSAGES_TABLE_SCHEMA_SQL);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_comment_threads_target ON comment_threads(target_kind, target_key)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_comment_messages_thread ON comment_messages(thread_id)');
     addSupersededTranscriptPathColumn(db);
 
     db.exec(PROJECTS_TABLE_SCHEMA_SQL);
@@ -668,14 +687,17 @@ export const runMigrations = (db: Database) => {
     addForkedFromSessionIdColumn(db);
     addParentSessionIdColumn(db);
     addRemoteControlColumn(db);
+    addNoContextColumn(db);
     addCacheKeepaliveColumn(db);
     addSessionIsStarredColumn(db);
     addSessionPermissionModeColumn(db);
     ensureProjectsForSessionPaths(db);
     mergeProjectsWithSameNormalizedPath(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
+    addScheduledMessageTriggerColumn(db);
     // Needs the rebuilt sessions table for its foreign key.
     db.exec(SESSION_WORKTREES_TABLE_SCHEMA_SQL);
+    db.exec(SESSION_BRANCHES_TABLE_SCHEMA_SQL);
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

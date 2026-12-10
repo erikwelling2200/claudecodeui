@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Editor</title>
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      #reconnecting { font: 13px system-ui, sans-serif; color: #888; padding: 16px; }
+      html[data-attached] #reconnecting { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="reconnecting">Reconnecting…</div>
+    <div id="root"></div>
+    <script>
+      // The editor in this window is drawn by the main page (src/modules/code-editor/window/useEditorWindows.ts).
+      // Until it takes this window over, and again after the main page reloads, this asks it to.
+      (function () {
+        var id = window.name;
+        function announce() {
+          if (!window.opener || window.opener.closed) {
+            window.close();
+            return;
+          }
+          if (window.__cloudcliAttached) return;
+          window.opener.postMessage({ type: 'cloudcli:editor-window', id: id }, location.origin);
+        }
+        // Called by the main page as it unloads; whatever it drew here is dead from then on.
+        window.__cloudcliDetached = function () {
+          window.__cloudcliAttached = false;
+          document.documentElement.removeAttribute('data-attached');
+          document.getElementById('root').replaceChildren();
+        };
+        announce();
+        setInterval(announce, 500);
+      })();
+    </script>
+  </body>
+</html>

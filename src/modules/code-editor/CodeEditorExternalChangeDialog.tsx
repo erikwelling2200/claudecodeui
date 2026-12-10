@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
+import { useEditorDocument } from '@/modules/code-editor/window/EditorDocumentContext';
 
 type CodeEditorExternalChangeDialogProps = {
   fileName: string;
@@ -18,6 +19,7 @@ type CodeEditorExternalChangeDialogProps = {
  */
 export default function CodeEditorExternalChangeDialog({ fileName, diskContent, onKeepEditor, onKeepFile }: CodeEditorExternalChangeDialogProps) {
   const { t } = useTranslation('codeEditor');
+  const editorDocument = useEditorDocument();
 
   return (
     <Dialog
@@ -26,7 +28,7 @@ export default function CodeEditorExternalChangeDialog({ fileName, diskContent, 
         if (!open && diskContent !== null) onKeepEditor(diskContent);
       }}
     >
-      <DialogContent aria-describedby="external-change-dialog-description" className="p-5">
+      <DialogContent ownerDocument={editorDocument} aria-describedby="external-change-dialog-description" className="p-5">
         <DialogTitle className="not-sr-only text-base font-semibold text-foreground">
           {t('externalChange.title', { defaultValue: '{{fileName}} changed on disk', fileName })}
         </DialogTitle>

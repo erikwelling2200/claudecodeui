@@ -71,6 +71,15 @@ export type ProviderModelActions = {
 /** Identifies the workspace pane the user is looking at; plugin panes are namespaced by plugin id. */
 export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'tasks' | 'browser' | `plugin:${string}`;
 
+/**
+ * What decides when a scheduled message goes: a fixed time, two minutes before the chat's prompt cache expires
+ * (moved along by every turn), or just after the plan's session usage window resets.
+ */
+export type ScheduleTrigger = 'time' | 'cache_expiry' | 'usage_reset';
+
+/** When each non-time trigger would send right now; null where it cannot be used. */
+export type ScheduleTriggerTimes = { cacheExpiry: string | null; usageReset: string | null };
+
 /** A message queued to be sent to a session at a future time. */
 export type ScheduledMessage = {
   id: string;
@@ -79,6 +88,7 @@ export type ScheduledMessage = {
   options: Record<string, unknown>;
   /** ISO instant, so the schedule does not move when the user changes time zone. */
   scheduledFor: string;
+  trigger: ScheduleTrigger;
   status: 'pending' | 'sent' | 'failed' | 'cancelled';
   /** Why it did not go, when `status` is `failed`. */
   failureReason: string | null;
@@ -103,6 +113,8 @@ export type ProjectSession = {
   parentSessionId?: string | null;
   // Starred chats sort above the rest of their project.
   isStarred?: boolean;
+  // The chat's prompt cache is kept warm, as of the last list fetch or upsert.
+  cacheKeepalive?: boolean;
   // Tags the session with the owning project's DB `projectId` so UI handlers
   // (session switching, sidebar focus, etc.) can match against selectedProject.
   __projectId?: string;
@@ -207,8 +219,6 @@ export type BackgroundTaskSummary = {
  */
 export type LiveTurnTerms = {
   effort: string | null;
-  bypassPermissions: boolean;
-  planMode: boolean;
   allowedTools: string[];
   disallowedTools: string[];
 };
@@ -766,7 +776,9 @@ type MessageKind =
   // Another client has the session on screen, so its unread dot goes.
   | 'session_read'
   // A chat moved to another worktree; the file tree and editor read its folders again.
-  | 'session_worktrees_changed';
+  | 'session_worktrees_changed'
+  // A comment thread changed; whoever shows its document reads the threads again.
+  | 'comments_changed';
 
 // ---------------------------
 
@@ -1016,6 +1028,8 @@ export type CodeEditorTab = {
   file: CodeEditorFile;
   // The latest line this tab was asked to reveal; replaced, never mutated, so each request jumps once.
   gotoTarget: CodeEditorGotoTarget | null;
+  // 'main' for the docked editor, otherwise the id of the editor window the tab was moved into.
+  windowId: string;
 };
 
 /** A C# definition or reference location as the csharp-language API returns it. Line and character are 0-based; `access` is null for definitions and for references Roslyn classifies as neither. */
@@ -2222,6 +2236,12 @@ export type SessionPromptBookends = {
   last: SessionPrompt | null;
 };
 
+/** The branch a chat last edited a file or committed on in one repository (`repo` is its top-level folder); listed in the chat's side panel, also after its lock is released. */
+export type SessionBranch = {
+  repo: string;
+  branch: string;
+};
+
 /** One repository's checkout within a worktree, with what is checked out there. */
 export type WorktreeCheckoutState = {
   repo: string;
@@ -2242,3 +2262,35 @@ export type WorktreeCheckoutState = {
  * without tool calls), or only the user's prompts. Chosen in ChatFindBar, applied by useChatFind.
  */
 export type FindScope = 'all' | 'io' | 'prompts';
+
+// ----------------- COMMENTS ------------
+
+/** Where a comment thread sits in its document: the quoted passage plus a little text on either side. */
+export type CommentAnchor = {
+  exact: string;
+  prefix: string;
+  suffix: string;
+};
+
+export type CommentAuthor = 'user' | 'claude';
+
+export type CommentThreadStatus = 'open' | 'resolved';
+
+export type CommentMessage = {
+  id: number;
+  author: CommentAuthor;
+  body: string;
+  createdAt: string;
+};
+
+/** A review thread on a document: 'plan' (keyed by session id) or 'file' (keyed by absolute path). */
+export type CommentThread = {
+  id: number;
+  targetKind: string;
+  targetKey: string;
+  anchor: CommentAnchor;
+  status: CommentThreadStatus;
+  createdAt: string;
+  updatedAt: string;
+  messages: CommentMessage[];
+};

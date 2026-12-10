@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     -- UTC. The client sends an absolute instant so the schedule does not move
     -- when the user changes time zone between scheduling and firing.
     scheduled_for DATETIME NOT NULL,
+    -- time | cache_expiry | usage_reset. The last two keep scheduled_for as
+    -- their current estimate, so the due-message poll needs no special case.
+    trigger_kind TEXT NOT NULL DEFAULT 'time',
     -- pending | sent | failed | cancelled
     status TEXT NOT NULL DEFAULT 'pending',
     -- Why a failed one failed, shown next to it in the composer.
@@ -171,6 +174,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- 1 while the user wants Remote Control on for this chat. Its threads follow
     -- it, including threads started after it was turned on.
     remote_control INTEGER NOT NULL DEFAULT 0,
+    -- 1 for a chat started without context: no CLAUDE.md, settings, hooks or
+    -- plugins, and none of the app's appended instructions. Forks keep it.
+    no_context INTEGER NOT NULL DEFAULT 0,
     -- Until when the chat's prompt cache is kept warm by pings, NULL while that
     -- is off. Every turn of the chat moves it forward.
     cache_keepalive_until TEXT,
@@ -288,6 +294,53 @@ CREATE TABLE IF NOT EXISTS session_worktrees (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (session_id, unit_key),
     FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
+`;
+
+/**
+ * The branch a chat last edited a file or committed on, per repository. A row
+ * is written by the Claude runtime after each edit or commit, so it outlives
+ * the branch being checked out and says where the chat's work landed.
+ */
+export const SESSION_BRANCHES_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS session_branches (
+    session_id TEXT NOT NULL,
+    repo_path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (session_id, repo_path),
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
+`;
+
+/**
+ * Review comments anchored to a passage of a document. \`target_kind\` says
+ * what the document is ('plan': a chat's plan, keyed by session id; 'file': a
+ * file, keyed by absolute path) and \`anchor_json\` holds a text-quote anchor
+ * \`{ exact, prefix, suffix }\`, so a thread survives edits elsewhere in the
+ * document and reads as outdated once its passage is gone.
+ */
+export const COMMENT_THREADS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS comment_threads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_kind TEXT NOT NULL,
+    target_key TEXT NOT NULL,
+    anchor_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+`;
+
+/** The messages of a comment thread, written by the user or by Claude. */
+export const COMMENT_MESSAGES_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS comment_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (thread_id) REFERENCES comment_threads(id) ON DELETE CASCADE
 );
 `;
 
@@ -410,6 +463,8 @@ ${USER_PREFERENCES_TABLE_SCHEMA_SQL}
 ${SESSION_DRAFTS_TABLE_SCHEMA_SQL}
 
 ${SESSION_WORKTREES_TABLE_SCHEMA_SQL}
+
+${SESSION_BRANCHES_TABLE_SCHEMA_SQL}
 
 ${SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL}
 

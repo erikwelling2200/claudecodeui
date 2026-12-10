@@ -367,7 +367,7 @@ export function createClaudeBillingService(dependencies: ClaudeBillingDependenci
   }
 
   return {
-    resolve, noteRateLimit, noteLimitHit, noteSubscriptionBack, betterAccountAvailable, accountBlocked, onSwitch, setArmed,
+    resolve, currentLimit, noteRateLimit, noteLimitHit, noteSubscriptionBack, betterAccountAvailable, accountBlocked, onSwitch, setArmed,
     recordSpend, recordUsage, restoredCostTotal, setKey, clearKey, getStatus,
   };
 }

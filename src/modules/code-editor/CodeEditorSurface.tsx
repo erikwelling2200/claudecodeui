@@ -9,6 +9,7 @@ import type { CodeEditorGotoTarget } from '@/shared/types';
 
 import { createCodeMirrorSearchProvider, fileFindExtension } from '@/modules/code-editor/utils/codeMirrorSearch';
 import { useFileSearchProvider } from '@/modules/code-editor/hooks/useFileSearchProvider';
+import { useEditorDocument } from '@/modules/code-editor/window/EditorDocumentContext';
 import MarkdownPreview from '@/modules/code-editor/markdown/MarkdownPreview';
 import CodeEditorCsvTable from '@/modules/code-editor/CodeEditorCsvTable';
 
@@ -103,6 +104,12 @@ export default function CodeEditorSurface({
     if (!showsText) setView(null);
   }, [showsText]);
   useFileSearchProvider(searchProvider);
+
+  // A tab moved into another browser window keeps its view; CodeMirror only has to learn the document it now lives in.
+  const editorDocument = useEditorDocument();
+  useEffect(() => {
+    if (view && view.root !== editorDocument) view.setRoot(editorDocument);
+  }, [editorDocument, view]);
   const surfaceExtensions = useMemo(() => [...extensions, fileFindExtension], [extensions]);
 
   if (csvTableView) {
