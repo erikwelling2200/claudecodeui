@@ -82,6 +82,8 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
   const [login, setLogin] = useState<{ code: string; error: string | null; busy: boolean } | null>(null);
   // True while a click on the API switch is saved, so a second click is ignored.
   const [switching, setSwitching] = useState(false);
+  // Below md the panel shows only the in-use account's session bar until tapped open; md and up always show everything.
+  const [expanded, setExpanded] = useState(false);
 
   const load = useCallback(async () => {
     const response = await api.usage.get();
@@ -184,13 +186,26 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
       limits: account.id === 'login' ? usage.limits : account.limits,
       inUse: billing?.mode === 'subscription' && billing.account?.id === account.id,
     }));
+  // The one bar kept on a narrow screen while collapsed: the session limit of the account in use.
+  const primaryGroup = groups.find((group) => group.inUse) ?? groups[0];
+  const primaryLimit = primaryGroup.limits.find((limit) => limit.kind === 'session') ?? primaryGroup.limits[0];
+  const collapsedHidden = expanded ? '' : 'max-md:hidden';
+  const handleClick = () => {
+    if (window.matchMedia('(min-width: 768px)').matches) {
+      void refresh();
+      return;
+    }
+    if (!expanded && (stale || usage.loginRequired)) void refresh();
+    setExpanded(!expanded);
+  };
   const tooltip = groups.flatMap((group) => group.limits.map((limit) => ({ ...limit, label: groups.length > 1 ? `${group.label} ${limit.label}` : limit.label }))).map((limit) => `${limit.label}: ${limit.percent}% used${limit.resetsAt ? `, ${windowElapsed(limit, now)}% elapsed, resets in ${formatUntil(limit.resetsAt - now)}` : ''}`).join('\n');
 
   return (
     <div>
       <button
         type="button"
-        onClick={() => void refresh()}
+        onClick={handleClick}
+        aria-expanded={expanded}
         title={tooltip}
         className={`block w-full px-4 py-2 text-left transition-opacity hover:bg-accent/40 ${stale && !refreshing && billing?.mode !== 'api_key' ? 'opacity-60 hover:opacity-100' : ''}`}
       >
@@ -201,12 +216,12 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
           </div>
         )}
         {groups.map((group) => (
-          <div key={group.id} className="mt-1.5 first:mt-0">
+          <div key={group.id} className={`mt-1.5 first:mt-0 ${group === primaryGroup ? '' : collapsedHidden}`}>
             {groups.length > 1 && (
-              <div className={`truncate text-[10px] ${group.inUse ? 'font-bold text-foreground' : 'text-muted-foreground'}`}>{group.label}</div>
+              <div className={`truncate text-[10px] ${collapsedHidden} ${group.inUse ? 'font-bold text-foreground' : 'text-muted-foreground'}`}>{group.label}</div>
             )}
             {group.limits.map((limit) => (
-              <div key={limit.kind} className="mt-1 flex items-center gap-2 first:mt-0">
+              <div key={limit.kind} className={`mt-1 flex items-center gap-2 first:mt-0 ${limit === primaryLimit ? '' : collapsedHidden}`}>
                 <span className={`w-12 flex-none truncate text-[11px] ${limit.active ? 'font-bold text-foreground' : 'text-muted-foreground'}`}>
                   {limit.label}
                 </span>
@@ -221,7 +236,7 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
             ))}
           </div>
         ))}
-        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground">
+        <div className={`mt-1.5 flex items-baseline justify-between gap-2 text-[10px] text-muted-foreground ${collapsedHidden}`}>
           <span className="truncate">{status}</span>
           {resetsAt > 0 && <span className="flex-none whitespace-nowrap font-bold">{t('usage.resetsIn', { time: formatUntil(resetsAt - now) })}</span>}
         </div>
@@ -229,7 +244,7 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
           <div
             data-testid="usage-api-spend"
             title={credit?.error ?? undefined}
-            className={`mt-0.5 flex items-baseline justify-between gap-2 text-[10px] ${billing?.mode === 'api_key' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}
+            className={`mt-0.5 flex items-baseline justify-between gap-2 text-[10px] ${collapsedHidden} ${billing?.mode === 'api_key' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}
           >
             <span className="truncate">{spendToday}</span>
             <span className="flex-none whitespace-nowrap">{spendCycle}</span>

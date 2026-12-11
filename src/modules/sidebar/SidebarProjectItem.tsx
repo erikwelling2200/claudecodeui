@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Edit3, Eye, EyeOff, FolderCog, Star, Trash2, X } from 'lucide-react';
 import type { TFunction } from 'i18next';
 
-import { ActionMenu, Button } from '@/shared/ui';
+import { ActionMenu, Button, type ActionMenuItem } from '@/shared/ui';
 import { cn, getProjectFolderPaths } from '@/shared/utils';
 import type { LLMProvider, MCPServerStatus, Project, ProjectSession, SessionWithProvider, SidebarSessionSelection } from '@/shared/types';
 import { getTaskIndicatorStatus } from '@/modules/sidebar/utils/sidebarProjectFormatting';
@@ -171,6 +171,52 @@ function SidebarProjectItem({
   const hiddenToggleTitle = isHidden ? t('tooltips.unhideProject') : t('tooltips.hideProject');
   const HiddenToggleIcon = isHidden ? EyeOff : Eye;
 
+  // Shared by the desktop row's right-click menu and the compact row's edit button.
+  const projectMenuItems: ActionMenuItem[] = [
+    {
+      key: 'rename',
+      label: t('tooltips.renameProject'),
+      icon: Edit3,
+      onSelect: () => onStartEditingProject(project),
+    },
+    {
+      key: 'star',
+      label: isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites'),
+      icon: Star,
+      onSelect: toggleStarProject,
+    },
+    {
+      key: 'hide',
+      label: hiddenToggleTitle,
+      icon: HiddenToggleIcon,
+      onSelect: toggleHiddenProject,
+    },
+    {
+      key: 'settings',
+      label: t('tooltips.editProject'),
+      icon: FolderCog,
+      onSelect: () => onEditProjectSettings(project),
+    },
+    {
+      key: 'delete',
+      label: t('tooltips.deleteProject'),
+      icon: Trash2,
+      isDanger: true,
+      showDividerBefore: true,
+      onSelect: () => onDeleteProject(project),
+    },
+  ];
+  const projectMenuHeader = (
+    <div className="mb-1 border-b border-border px-3 py-2">
+      <p className="truncate text-xs font-medium text-foreground" title={project.displayName}>
+        {project.displayName}
+      </p>
+      <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={projectFoldersTitle}>
+        {project.fullPath}
+      </p>
+    </div>
+  );
+
   const saveProjectName = () => {
     onSaveProjectName(project.projectId, renameDraft);
   };
@@ -296,49 +342,20 @@ function SidebarProjectItem({
                   </>
                 ) : (
                   <>
-                    <button
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-500/10 active:scale-90 dark:border-red-800 dark:bg-red-900/30"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onDeleteProject(project);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4 text-red-600 dark:text-red-400" />
-                    </button>
-
-                    <button
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/40 active:scale-90"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        toggleHiddenProject();
-                      }}
-                      title={hiddenToggleTitle}
-                      aria-label={hiddenToggleTitle}
-                    >
-                      <HiddenToggleIcon className="h-4 w-4 text-muted-foreground" />
-                    </button>
-
-                    <button
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/40 active:scale-90"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onEditProjectSettings(project);
-                      }}
-                      title={t('tooltips.editProject')}
-                      aria-label={t('tooltips.editProject')}
-                    >
-                      <FolderCog className="h-4 w-4 text-muted-foreground" />
-                    </button>
-
-                    <button
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 active:scale-90 dark:border-primary/30 dark:bg-primary/20"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onStartEditingProject(project);
-                      }}
-                    >
-                      <Edit3 className="h-4 w-4 text-primary" />
-                    </button>
+                    {/* A wrapper, so taps on the trigger and on the portalled menu do not also fold the project. */}
+                    <div onClick={(event) => event.stopPropagation()}>
+                      <ActionMenu
+                        label={t('tooltips.editProject')}
+                        ariaLabel={`Project options for ${project.displayName}`}
+                        icon={Edit3}
+                        iconOnly
+                        items={projectMenuItems}
+                        portal
+                        header={projectMenuHeader}
+                        menuClassName="w-[260px] rounded-xl p-1.5 shadow-xl"
+                        triggerClassName="h-8 w-8 rounded-lg border-primary/20 bg-primary/10 p-0 text-primary active:scale-90 dark:border-primary/30 dark:bg-primary/20"
+                      />
+                    </div>
 
                     <div className="flex h-6 w-6 items-center justify-center rounded-md bg-muted/30">
                       {isExpanded ? (
@@ -519,54 +536,12 @@ function SidebarProjectItem({
         <ActionMenu
           label="Project options"
           ariaLabel={`Project options for ${project.displayName}`}
-          items={[
-            {
-              key: 'rename',
-              label: t('tooltips.renameProject'),
-              icon: Edit3,
-              onSelect: () => onStartEditingProject(project),
-            },
-            {
-              key: 'star',
-              label: isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites'),
-              icon: Star,
-              onSelect: toggleStarProject,
-            },
-            {
-              key: 'hide',
-              label: hiddenToggleTitle,
-              icon: HiddenToggleIcon,
-              onSelect: toggleHiddenProject,
-            },
-            {
-              key: 'settings',
-              label: t('tooltips.editProject'),
-              icon: FolderCog,
-              onSelect: () => onEditProjectSettings(project),
-            },
-            {
-              key: 'delete',
-              label: t('tooltips.deleteProject'),
-              icon: Trash2,
-              isDanger: true,
-              showDividerBefore: true,
-              onSelect: () => onDeleteProject(project),
-            },
-          ]}
+          items={projectMenuItems}
           portal
           hideTrigger
           contextMenuTarget={isEditing ? null : rowElement}
           menuClassName="w-[260px] rounded-xl p-1.5 shadow-xl"
-          header={(
-            <div className="mb-1 border-b border-border px-3 py-2">
-              <p className="truncate text-xs font-medium text-foreground" title={project.displayName}>
-                {project.displayName}
-              </p>
-              <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={projectFoldersTitle}>
-                {project.fullPath}
-              </p>
-            </div>
-          )}
+          header={projectMenuHeader}
         />
         </div>
         )}
