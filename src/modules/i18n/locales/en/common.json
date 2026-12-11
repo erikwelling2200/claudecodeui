@@ -484,5 +484,9 @@
     "outdated": "outdated",
     "resolvedCount_one": "{{count}} resolved",
     "resolvedCount_other": "{{count}} resolved"
+  },
+  "chatSidePanel": {
+    "show": "Show side panel",
+    "hide": "Hide side panel"
   }
 }

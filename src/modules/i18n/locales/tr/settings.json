@@ -49,47 +49,6 @@
     "resetToDefaults": "Varsayılanlara Döndür",
     "cancelChanges": "Değişiklikleri İptal Et"
   },
-  "quickSettings": {
-    "title": "Hızlı Ayarlar",
-    "sections": {
-      "appearance": "Görünüm",
-      "toolDisplay": "Araç Gösterimi",
-      "inputSettings": "Girdi Ayarları"
-    },
-    "darkMode": "Koyu Mod",
-    "showRawParameters": "Ham parametreleri göster",
-    "showThinking": "Düşünmeyi göster",
-    "sendByCtrlEnter": "Ctrl+Enter ile gönder",
-    "sendByCtrlEnterDescription": "Etkinleştirildiğinde, Ctrl+Enter'a basmak yalnız Enter yerine mesajı gönderir. IME (girdi metot düzenleyici) kullananlar için yanlışlıkla göndermeyi önler.",
-    "dragHandle": {
-      "dragging": "Tutamaç sürükleniyor",
-      "closePanel": "Ayarlar panelini kapat",
-      "openPanel": "Ayarlar panelini aç",
-      "draggingStatus": "Sürükleniyor...",
-      "toggleAndMove": "Açıp kapamak için tıkla, taşımak için sürükle"
-    },
-    "tabs": {
-      "settings": "Ayarlar",
-      "commands": "Komutlar"
-    },
-    "pin": "Paneli sabitle",
-    "unpin": "Panel sabitlemesini kaldır",
-    "close": "Paneli kapat",
-    "commands": {
-      "searchPlaceholder": "Komut ara…",
-      "noProject": "Komutlarını görmek için bir proje seçin.",
-      "loading": "Komutlar yükleniyor…",
-      "empty": "Bu proje için kullanılabilir komut yok.",
-      "noMatches": "Aramanızla eşleşen komut yok.",
-      "loadError": "Komutlar yüklenemedi.",
-      "groups": {
-        "builtIn": "Yerleşik",
-        "custom": "Özel",
-        "skills": "Beceriler"
-      },
-      "insertTitle": "{{command}} komutunu sohbete ekle"
-    }
-  },
   "terminalShortcuts": {
     "title": "Terminal Kısayolları",
     "sectionKeys": "Tuşlar",
@@ -565,5 +524,10 @@
     "installAriaLabel": "Eklenti git deposu URL'si",
     "tab": "sekme",
     "runningStatus": "çalışıyor"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Ham parametreleri göster",
+    "showThinkingLabel": "Düşünmeyi göster",
+    "toolDisplayTitle": "Araç Gösterimi"
   }
 }

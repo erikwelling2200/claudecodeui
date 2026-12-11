@@ -15,6 +15,7 @@ import { useSetUiPreference, useUiPreferences } from '@/shared/context/UiPrefere
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import { useFileOpenResolver, useFileReferenceResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
 import { EditorSidebar, MAIN_EDITOR_WINDOW, useEditorSidebar } from '@/modules/code-editor';
+import ChatSidePanelHandle from '@/modules/project-workspace/ChatSidePanelHandle';
 import WorkspaceHeader from '@/modules/project-workspace/WorkspaceHeader';
 import WorkspaceStateView from '@/modules/project-workspace/WorkspaceStateView';
 import WorkspaceErrorBoundary from '@/modules/project-workspace/WorkspaceErrorBoundary';
@@ -63,8 +64,15 @@ function WorkspaceMain({
   onRenameSession,
 }: WorkspaceMainProps) {
   const preferences = useUiPreferences();
-  const { showRawParameters, showThinking, expandThinking, sendByCtrlEnter, stopByEscape } = preferences;
+  const { showRawParameters, showThinking, expandThinking, sendByCtrlEnter, stopByEscape, chatSidePanelOpen } = preferences;
   const setPreference = useSetUiPreference();
+  // On mobile the side panel covers the chat, so it starts closed there instead of following the synced preference.
+  const [mobileSidePanelOpen, setMobileSidePanelOpen] = useState(false);
+  const isSidePanelOpen = isMobile ? mobileSidePanelOpen : chatSidePanelOpen;
+  const toggleSidePanel = useCallback(() => {
+    if (isMobile) setMobileSidePanelOpen((open) => !open);
+    else setPreference('chatSidePanelOpen', !chatSidePanelOpen);
+  }, [isMobile, setPreference, chatSidePanelOpen]);
   const toggleExpandThinking = useCallback(() => setPreference('expandThinking', !expandThinking), [setPreference, expandThinking]);
 
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
@@ -214,7 +222,7 @@ function WorkspaceMain({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className={`flex min-h-0 min-w-[200px] flex-col overflow-hidden ${editorExpanded ? 'hidden' : ''} flex-1`}>
           <div className={`h-full ${activeTab === 'chat' ? 'flex' : 'hidden'}`}>
-            <div className="h-full min-w-0 flex-1">
+            <div className="relative h-full min-w-0 flex-1">
               <WorkspaceErrorBoundary showDetails>
                 <ChatInterface
                   isActive={activeTab === 'chat'}
@@ -239,12 +247,15 @@ function WorkspaceMain({
                   promptJumpRequest={promptJumpRequest}
                 />
               </WorkspaceErrorBoundary>
+              <ChatSidePanelHandle isOpen={isSidePanelOpen} isMobile={isMobile} onToggle={toggleSidePanel} />
             </div>
-            <WorktreeClaimsSidebar sessionId={sessionId}>
-              {(promptBookends.first || promptBookends.last || pinnedMessages.length > 0) && (
-                <SessionPromptsSection bookends={promptBookends} pinned={pinnedMessages} onJump={jumpToPrompt} onUnpin={unpinMessage} />
-              )}
-            </WorktreeClaimsSidebar>
+            {isSidePanelOpen && (
+              <WorktreeClaimsSidebar sessionId={sessionId} overlay={isMobile}>
+                {(promptBookends.first || promptBookends.last || pinnedMessages.length > 0) && (
+                  <SessionPromptsSection bookends={promptBookends} pinned={pinnedMessages} onJump={jumpToPrompt} onUnpin={unpinMessage} />
+                )}
+              </WorktreeClaimsSidebar>
+            )}
           </div>
 
           {activeTab === 'files' && (

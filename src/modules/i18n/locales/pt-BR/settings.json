@@ -65,48 +65,6 @@
     "format": "Formato de áudio",
     "note": "Uma URL base personalizada é chamada diretamente pelo seu navegador e deve permitir requisições CORS do navegador. Deixe em branco para usar o backend configurado no servidor."
   },
-  "quickSettings": {
-    "title": "Configurações rápidas",
-    "sections": {
-      "appearance": "Aparência",
-      "toolDisplay": "Exibição de ferramentas",
-      "inputSettings": "Configurações de entrada"
-    },
-    "darkMode": "Modo escuro",
-    "showRawParameters": "Mostrar parâmetros brutos",
-    "showThinking": "Mostrar raciocínio",
-    "sendByCtrlEnter": "Enviar com Ctrl+Enter",
-    "voiceEnabled": "Voz (microfone + leitura em voz alta)",
-    "sendByCtrlEnterDescription": "Quando ativado, pressionar Ctrl+Enter envia a mensagem em vez de apenas Enter. Isso é útil para usuários de IME evitarem envios acidentais.",
-    "dragHandle": {
-      "dragging": "Arrastando alça",
-      "closePanel": "Fechar painel de configurações",
-      "openPanel": "Abrir painel de configurações",
-      "draggingStatus": "Arrastando...",
-      "toggleAndMove": "Clique para alternar, arraste para mover"
-    },
-    "tabs": {
-      "settings": "Configurações",
-      "commands": "Comandos"
-    },
-    "pin": "Fixar painel aberto",
-    "unpin": "Desfixar painel",
-    "close": "Fechar painel",
-    "commands": {
-      "searchPlaceholder": "Pesquisar comandos…",
-      "noProject": "Selecione um projeto para ver seus comandos.",
-      "loading": "Carregando comandos…",
-      "empty": "Nenhum comando disponível para este projeto.",
-      "noMatches": "Nenhum comando corresponde à sua pesquisa.",
-      "loadError": "Os comandos não puderam ser carregados.",
-      "groups": {
-        "builtIn": "Integrados",
-        "custom": "Personalizados",
-        "skills": "Skills"
-      },
-      "insertTitle": "Inserir {{command}} no chat"
-    }
-  },
   "terminalShortcuts": {
     "title": "Atalhos do terminal",
     "sectionKeys": "Teclas",
@@ -881,5 +839,10 @@
     "teamManagementDescription": "Múltiplos usuários, acesso baseado em funções e projetos compartilhados para sua equipe.",
     "licensed": "Licenciado sob AGPL-3.0",
     "proCta": "Disponível com CloudCLI Pro"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Mostrar parâmetros brutos",
+    "showThinkingLabel": "Mostrar raciocínio",
+    "toolDisplayTitle": "Exibição de ferramentas"
   }
 }

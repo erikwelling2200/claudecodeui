@@ -49,47 +49,6 @@
     "resetToDefaults": "デフォルトに戻す",
     "cancelChanges": "変更をキャンセル"
   },
-  "quickSettings": {
-    "title": "クイック設定",
-    "sections": {
-      "appearance": "外観",
-      "toolDisplay": "ツール表示",
-      "inputSettings": "入力設定"
-    },
-    "darkMode": "ダークモード",
-    "showRawParameters": "生パラメータを表示",
-    "showThinking": "思考を表示",
-    "sendByCtrlEnter": "Ctrl+Enterで送信",
-    "sendByCtrlEnterDescription": "有効にすると、Enterではなく Ctrl+Enter でメッセージを送信します。IMEユーザーの誤送信防止に便利です。",
-    "dragHandle": {
-      "dragging": "ドラッグ中",
-      "closePanel": "設定パネルを閉じる",
-      "openPanel": "設定パネルを開く",
-      "draggingStatus": "ドラッグ中...",
-      "toggleAndMove": "クリックで切替、ドラッグで移動"
-    },
-    "tabs": {
-      "settings": "設定",
-      "commands": "コマンド"
-    },
-    "pin": "パネルを固定",
-    "unpin": "パネルの固定を解除",
-    "close": "パネルを閉じる",
-    "commands": {
-      "searchPlaceholder": "コマンドを検索…",
-      "noProject": "プロジェクトを選択するとコマンドが表示されます。",
-      "loading": "コマンドを読み込み中…",
-      "empty": "このプロジェクトで利用できるコマンドはありません。",
-      "noMatches": "検索に一致するコマンドはありません。",
-      "loadError": "コマンドを読み込めませんでした。",
-      "groups": {
-        "builtIn": "組み込み",
-        "custom": "カスタム",
-        "skills": "スキル"
-      },
-      "insertTitle": "{{command}} をチャットに挿入"
-    }
-  },
   "terminalShortcuts": {
     "title": "ターミナルショートカット",
     "sectionKeys": "キー",
@@ -558,5 +517,10 @@
     "installAriaLabel": "プラグインのgitリポジトリURL",
     "tab": "タブ",
     "runningStatus": "実行中"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "生パラメータを表示",
+    "showThinkingLabel": "思考を表示",
+    "toolDisplayTitle": "ツール表示"
   }
 }

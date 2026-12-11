@@ -8,7 +8,7 @@ import { readUserPreference } from '@/shared/userSettings';
  * made on one device is in effect on the next.
  */
 
-/** Toggles the user controls from Quick Settings and the Settings dialog. */
+/** Toggles the user controls from the Settings dialog and the workspace itself. */
 export type UiPreferences = {
   showRawParameters: boolean;
   showThinking: boolean;
@@ -18,6 +18,7 @@ export type UiPreferences = {
   sidebarVisible: boolean;
   keepProjectsExpanded: boolean;
   voiceEnabled: boolean;
+  chatSidePanelOpen: boolean;
 };
 
 export type UiPreferenceKey = keyof UiPreferences;
@@ -37,6 +38,7 @@ const DEFAULTS: UiPreferences = {
   sidebarVisible: true,
   keepProjectsExpanded: false,
   voiceEnabled: false,
+  chatSidePanelOpen: true,
 };
 
 const PREFERENCE_KEYS = Object.keys(DEFAULTS) as UiPreferenceKey[];

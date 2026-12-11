@@ -65,27 +65,6 @@
     "format": "Formát zvuku",
     "note": "Vlastní základní URL volá přímo váš prohlížeč, proto musí povolovat CORS požadavky z prohlížeče. Ponechte pole prázdné, chcete-li použít backend nakonfigurovaný na serveru."
   },
-  "quickSettings": {
-    "title": "Rychlé nastavení",
-    "sections": {
-      "appearance": "Vzhled",
-      "toolDisplay": "Zobrazení nástrojů",
-      "inputSettings": "Nastavení vstupu"
-    },
-    "darkMode": "Tmavý režim",
-    "showRawParameters": "Zobrazit surové parametry",
-    "showThinking": "Zobrazit přemýšlení",
-    "sendByCtrlEnter": "Odesílat pomocí Ctrl+Enter",
-    "voiceEnabled": "Hlas (mikrofon + předčítání)",
-    "sendByCtrlEnterDescription": "Po zapnutí se zpráva odesílá klávesami Ctrl+Enter místo samotného Enter. Hodí se uživatelům IME, aby zprávy neodesílali omylem.",
-    "dragHandle": {
-      "dragging": "Přetahování úchytu",
-      "closePanel": "Zavřít panel nastavení",
-      "openPanel": "Otevřít panel nastavení",
-      "draggingStatus": "Přetahování...",
-      "toggleAndMove": "Kliknutím přepnete, přetažením přesunete"
-    }
-  },
   "terminalShortcuts": {
     "title": "Klávesové zkratky terminálu",
     "sectionKeys": "Klávesy",
@@ -844,5 +823,10 @@
     "teamManagementDescription": "Více uživatelů, přístup podle rolí a sdílené projekty pro váš tým.",
     "licensed": "Šířeno pod licencí AGPL-3.0",
     "proCta": "K dispozici v CloudCLI Pro"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Zobrazit surové parametry",
+    "showThinkingLabel": "Zobrazit přemýšlení",
+    "toolDisplayTitle": "Zobrazení nástrojů"
   }
 }

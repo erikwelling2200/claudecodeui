@@ -56,7 +56,7 @@ export default function MessagesSettingsTab() {
     }
   };
 
-  // The composer keys are stored locally, so they render whether or not the chat-tools fetch has landed.
+  // These preferences are stored locally, so their sections render whether or not the chat-tools fetch has landed.
   const composerSection = (
       <SettingsSection title={t('messagesSettings.composerTitle')}>
         <SettingsCard divided>
@@ -78,10 +78,32 @@ export default function MessagesSettingsTab() {
       </SettingsSection>
   );
 
+  const toolDisplaySection = (
+      <SettingsSection title={t('messagesSettings.toolDisplayTitle')}>
+        <SettingsCard divided>
+          <SettingsRow label={t('messagesSettings.showRawParametersLabel')}>
+            <SettingsToggle
+              checked={preferences.showRawParameters}
+              onChange={(value) => setPreference('showRawParameters', value)}
+              ariaLabel={t('messagesSettings.showRawParametersLabel')}
+            />
+          </SettingsRow>
+          <SettingsRow label={t('messagesSettings.showThinkingLabel')}>
+            <SettingsToggle
+              checked={preferences.showThinking}
+              onChange={(value) => setPreference('showThinking', value)}
+              ariaLabel={t('messagesSettings.showThinkingLabel')}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+  );
+
   if (!settings) {
     return (
       <div className="space-y-8">
         {composerSection}
+        {toolDisplaySection}
         {error
           ? <div className="text-sm text-red-600 dark:text-red-300">{error}</div>
           : <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
@@ -92,6 +114,7 @@ export default function MessagesSettingsTab() {
   return (
     <div className="space-y-8">
       {composerSection}
+      {toolDisplaySection}
 
       <SettingsSection title={t('messagesSettings.sectionTitle')}>
         <SettingsCard divided>
