@@ -601,7 +601,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "显示原始参数",
-    "showThinkingLabel": "显示思考过程",
     "toolDisplayTitle": "工具显示"
   }
 }

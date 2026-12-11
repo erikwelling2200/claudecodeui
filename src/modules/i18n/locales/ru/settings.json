@@ -520,7 +520,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Показывать сырые параметры",
-    "showThinkingLabel": "Показывать размышления",
     "toolDisplayTitle": "Отображение инструментов"
   }
 }

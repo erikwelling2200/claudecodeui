@@ -814,7 +814,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Tampilkan parameter mentah",
-    "showThinkingLabel": "Tampilkan proses berpikir",
     "toolDisplayTitle": "Tampilan Tool"
   }
 }

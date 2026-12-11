@@ -577,7 +577,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Afficher les paramètres bruts",
-    "showThinkingLabel": "Afficher la réflexion",
     "toolDisplayTitle": "Affichage des outils"
   }
 }

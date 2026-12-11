@@ -826,7 +826,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Zobrazit surové parametry",
-    "showThinkingLabel": "Zobrazit přemýšlení",
     "toolDisplayTitle": "Zobrazení nástrojů"
   }
 }

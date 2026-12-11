@@ -80,19 +80,12 @@ export default function MessagesSettingsTab() {
 
   const toolDisplaySection = (
       <SettingsSection title={t('messagesSettings.toolDisplayTitle')}>
-        <SettingsCard divided>
+        <SettingsCard>
           <SettingsRow label={t('messagesSettings.showRawParametersLabel')}>
             <SettingsToggle
               checked={preferences.showRawParameters}
               onChange={(value) => setPreference('showRawParameters', value)}
               ariaLabel={t('messagesSettings.showRawParametersLabel')}
-            />
-          </SettingsRow>
-          <SettingsRow label={t('messagesSettings.showThinkingLabel')}>
-            <SettingsToggle
-              checked={preferences.showThinking}
-              onChange={(value) => setPreference('showThinking', value)}
-              ariaLabel={t('messagesSettings.showThinkingLabel')}
             />
           </SettingsRow>
         </SettingsCard>

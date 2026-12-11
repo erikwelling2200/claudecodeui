@@ -601,7 +601,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Raw 파라미터 표시",
-    "showThinkingLabel": "생각 과정 표시",
     "toolDisplayTitle": "도구 표시"
   }
 }

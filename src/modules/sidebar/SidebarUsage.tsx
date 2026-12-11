@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 
 import { api } from '@/shared/api';
@@ -26,6 +26,7 @@ type UsageSnapshot = {
 };
 
 const POLL_INTERVAL_MS = 60_000;
+const LONG_PRESS_MS = 500;
 const STALE_USAGE_MS = 15 * 60_000;
 const SESSION_WINDOW_MS = 5 * 3_600_000;
 const WEEKLY_WINDOW_MS = 7 * 86_400_000;
@@ -84,6 +85,9 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
   const [switching, setSwitching] = useState(false);
   // Below md the panel shows only the in-use account's session bar until tapped open; md and up always show everything.
   const [expanded, setExpanded] = useState(false);
+  // A pending long-press refetch, and whether the press already fired it so the click that follows is swallowed.
+  const longPressTimer = useRef<number | null>(null);
+  const longPressFired = useRef(false);
 
   const load = useCallback(async () => {
     const response = await api.usage.get();
@@ -190,12 +194,30 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
   const primaryGroup = groups.find((group) => group.inUse) ?? groups[0];
   const primaryLimit = primaryGroup.limits.find((limit) => limit.kind === 'session') ?? primaryGroup.limits[0];
   const collapsedHidden = expanded ? '' : 'max-md:hidden';
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current);
+    longPressTimer.current = null;
+  };
+  // Tapping on a narrow screen folds the bars open and shut, so refetching there is a long press.
+  const startLongPress = () => {
+    cancelLongPress();
+    longPressFired.current = false;
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      longPressFired.current = true;
+      navigator.vibrate?.(20);
+      void refresh();
+    }, LONG_PRESS_MS);
+  };
   const handleClick = () => {
+    if (longPressFired.current) {
+      longPressFired.current = false;
+      return;
+    }
     if (window.matchMedia('(min-width: 768px)').matches) {
       void refresh();
       return;
     }
-    if (!expanded && (stale || usage.loginRequired)) void refresh();
     setExpanded(!expanded);
   };
   const tooltip = groups.flatMap((group) => group.limits.map((limit) => ({ ...limit, label: groups.length > 1 ? `${group.label} ${limit.label}` : limit.label }))).map((limit) => `${limit.label}: ${limit.percent}% used${limit.resetsAt ? `, ${windowElapsed(limit, now)}% elapsed, resets in ${formatUntil(limit.resetsAt - now)}` : ''}`).join('\n');
@@ -205,9 +227,14 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
       <button
         type="button"
         onClick={handleClick}
+        onTouchStart={startLongPress}
+        onTouchEnd={cancelLongPress}
+        onTouchMove={cancelLongPress}
+        onTouchCancel={cancelLongPress}
+        onContextMenu={(event) => { if (longPressTimer.current !== null || longPressFired.current) event.preventDefault(); }}
         aria-expanded={expanded}
         title={tooltip}
-        className={`block w-full px-4 py-2 text-left transition-opacity hover:bg-accent/40 ${stale && !refreshing && billing?.mode !== 'api_key' ? 'opacity-60 hover:opacity-100' : ''}`}
+        className={`block w-full select-none px-4 py-2 text-left transition-opacity hover:bg-accent/40 ${stale && !refreshing && billing?.mode !== 'api_key' ? 'opacity-60 hover:opacity-100' : ''}`}
       >
         {billing?.mode === 'api_key' && (
           <div data-testid="usage-api-key-active" className="mb-1.5 rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-300">

@@ -843,7 +843,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Mostrar parámetros sin procesar",
-    "showThinkingLabel": "Mostrar razonamiento",
     "toolDisplayTitle": "Visualización de herramientas"
   }
 }

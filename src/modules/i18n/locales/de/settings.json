@@ -520,7 +520,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Rohe Parameter anzeigen",
-    "showThinkingLabel": "Denken anzeigen",
     "toolDisplayTitle": "Werkzeuganzeige"
   }
 }
