@@ -65,48 +65,6 @@
     "format": "Format audio",
     "note": "URL dasar kustom dipanggil langsung oleh browser dan harus mengizinkan permintaan CORS browser. Kosongkan untuk menggunakan backend yang dikonfigurasi di server."
   },
-  "quickSettings": {
-    "title": "Pengaturan Cepat",
-    "sections": {
-      "appearance": "Tampilan",
-      "toolDisplay": "Tampilan Tool",
-      "inputSettings": "Pengaturan Input"
-    },
-    "darkMode": "Mode Gelap",
-    "showRawParameters": "Tampilkan parameter mentah",
-    "showThinking": "Tampilkan proses berpikir",
-    "sendByCtrlEnter": "Kirim dengan Ctrl+Enter",
-    "voiceEnabled": "Suara (mikrofon + bacakan)",
-    "sendByCtrlEnterDescription": "Jika diaktifkan, Ctrl+Enter akan mengirim pesan, bukan Enter saja. Berguna bagi pengguna IME untuk mencegah pengiriman tidak disengaja.",
-    "dragHandle": {
-      "dragging": "Menyeret handle",
-      "closePanel": "Tutup panel pengaturan",
-      "openPanel": "Buka panel pengaturan",
-      "draggingStatus": "Menyeret...",
-      "toggleAndMove": "Klik untuk membuka/menutup, seret untuk memindahkan"
-    },
-    "tabs": {
-      "settings": "Pengaturan",
-      "commands": "Perintah"
-    },
-    "pin": "Sematkan panel",
-    "unpin": "Lepas sematan panel",
-    "close": "Tutup panel",
-    "commands": {
-      "searchPlaceholder": "Cari perintah…",
-      "noProject": "Pilih proyek untuk melihat perintahnya.",
-      "loading": "Memuat perintah…",
-      "empty": "Tidak ada perintah untuk proyek ini.",
-      "noMatches": "Tidak ada perintah yang cocok dengan pencarian Anda.",
-      "loadError": "Perintah tidak dapat dimuat.",
-      "groups": {
-        "builtIn": "Bawaan",
-        "custom": "Kustom",
-        "skills": "Skill"
-      },
-      "insertTitle": "Sisipkan {{command}} ke chat"
-    }
-  },
   "terminalShortcuts": {
     "title": "Pintasan Terminal",
     "sectionKeys": "Tombol",
@@ -853,5 +811,10 @@
     "teamManagementDescription": "Banyak pengguna, akses berbasis peran, dan proyek bersama untuk tim.",
     "licensed": "Dilisensikan di bawah AGPL-3.0",
     "proCta": "Tersedia dengan CloudCLI Pro"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Tampilkan parameter mentah",
+    "showThinkingLabel": "Tampilkan proses berpikir",
+    "toolDisplayTitle": "Tampilan Tool"
   }
 }

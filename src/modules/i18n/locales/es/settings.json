@@ -65,48 +65,6 @@
     "format": "Formato de audio",
     "note": "Una URL base personalizada la llama directamente tu navegador y debe permitir solicitudes CORS. Déjala en blanco para usar el backend configurado en el servidor."
   },
-  "quickSettings": {
-    "title": "Ajustes rápidos",
-    "sections": {
-      "appearance": "Apariencia",
-      "toolDisplay": "Visualización de herramientas",
-      "inputSettings": "Ajustes de entrada"
-    },
-    "darkMode": "Modo oscuro",
-    "showRawParameters": "Mostrar parámetros sin procesar",
-    "showThinking": "Mostrar razonamiento",
-    "sendByCtrlEnter": "Enviar con Ctrl+Enter",
-    "voiceEnabled": "Voz (micro + lectura en voz alta)",
-    "sendByCtrlEnterDescription": "Si está activado, Ctrl+Enter envía el mensaje en lugar de solo Enter. Útil para usuarios de IME y evitar envíos accidentales.",
-    "dragHandle": {
-      "dragging": "Arrastrando el control",
-      "closePanel": "Cerrar panel de ajustes",
-      "openPanel": "Abrir panel de ajustes",
-      "draggingStatus": "Arrastrando...",
-      "toggleAndMove": "Clic para alternar, arrastra para mover"
-    },
-    "tabs": {
-      "settings": "Ajustes",
-      "commands": "Comandos"
-    },
-    "pin": "Fijar el panel abierto",
-    "unpin": "Desfijar el panel",
-    "close": "Cerrar el panel",
-    "commands": {
-      "searchPlaceholder": "Buscar comandos…",
-      "noProject": "Selecciona un proyecto para ver sus comandos.",
-      "loading": "Cargando comandos…",
-      "empty": "No hay comandos disponibles para este proyecto.",
-      "noMatches": "Ningún comando coincide con tu búsqueda.",
-      "loadError": "No se pudieron cargar los comandos.",
-      "groups": {
-        "builtIn": "Integrados",
-        "custom": "Personalizados",
-        "skills": "Skills"
-      },
-      "insertTitle": "Insertar {{command}} en el chat"
-    }
-  },
   "terminalShortcuts": {
     "title": "Atajos de terminal",
     "sectionKeys": "Teclas",
@@ -882,5 +840,10 @@
     "teamManagementDescription": "Varios usuarios, acceso por roles y proyectos compartidos para tu equipo.",
     "licensed": "Con licencia AGPL-3.0",
     "proCta": "Disponible con CloudCLI Pro"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Mostrar parámetros sin procesar",
+    "showThinkingLabel": "Mostrar razonamiento",
+    "toolDisplayTitle": "Visualización de herramientas"
   }
 }

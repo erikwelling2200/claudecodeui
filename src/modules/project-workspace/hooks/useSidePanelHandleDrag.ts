@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from 'react';
 
-import type { QuickSettingsHandleStyle } from '@/shared/types';
-
+// Kept from the drawer this handle used to open, so a handle the user already moved stays where they put it.
 const HANDLE_POSITION_STORAGE_KEY = 'quickSettingsHandlePosition';
 
 const DEFAULT_HANDLE_POSITION = 50;
@@ -10,7 +9,7 @@ const HANDLE_POSITION_MIN = 10;
 const HANDLE_POSITION_MAX = 90;
 const DRAG_THRESHOLD_PX = 5;
 
-type UseQuickSettingsDragProps = {
+type UseSidePanelHandleDragProps = {
   isMobile: boolean;
 };
 
@@ -57,7 +56,8 @@ const getClientY = (event: EventWithClientY): number | null => {
     : null;
 };
 
-export function useQuickSettingsDrag({ isMobile }: UseQuickSettingsDragProps) {
+/** Used by ChatSidePanelHandle to let the handle be dragged up and down its edge, remembering where it was left. */
+export function useSidePanelHandleDrag({ isMobile }: UseSidePanelHandleDragProps) {
   const [handlePosition, setHandlePosition] = useState<number>(readHandlePosition);
   const [isPointerDown, setIsPointerDown] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -163,7 +163,6 @@ export function useQuickSettingsDrag({ isMobile }: UseQuickSettingsDragProps) {
     setIsPointerDown(true);
   }, [handlePosition]);
 
-  // Persist drag-handle position so users keep their preferred quick-access location.
   useEffect(() => {
     localStorage.setItem(
       HANDLE_POSITION_STORAGE_KEY,
@@ -217,7 +216,7 @@ export function useQuickSettingsDrag({ isMobile }: UseQuickSettingsDragProps) {
     return true;
   }, []);
 
-  const handleStyle = useMemo<QuickSettingsHandleStyle>(() => {
+  const handleStyle = useMemo<CSSProperties>(() => {
     if (!isMobile || typeof window === 'undefined') {
       return {
         top: `${handlePosition}%`,

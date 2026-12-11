@@ -49,47 +49,6 @@
     "resetToDefaults": "Rétablir les valeurs par défaut",
     "cancelChanges": "Annuler les modifications"
   },
-  "quickSettings": {
-    "title": "Paramètres rapides",
-    "sections": {
-      "appearance": "Apparence",
-      "toolDisplay": "Affichage des outils",
-      "inputSettings": "Paramètres de saisie"
-    },
-    "darkMode": "Mode sombre",
-    "showRawParameters": "Afficher les paramètres bruts",
-    "showThinking": "Afficher la réflexion",
-    "sendByCtrlEnter": "Envoyer avec Ctrl+Entrée",
-    "sendByCtrlEnterDescription": "Lorsqu'activé, appuyer sur Ctrl+Entrée envoie le message au lieu de simplement Entrée. Utile pour les utilisateurs IME pour éviter les envois accidentels.",
-    "dragHandle": {
-      "dragging": "Glissement en cours",
-      "closePanel": "Fermer le panneau de paramètres",
-      "openPanel": "Ouvrir le panneau de paramètres",
-      "draggingStatus": "Glissement...",
-      "toggleAndMove": "Cliquer pour basculer, glisser pour déplacer"
-    },
-    "tabs": {
-      "settings": "Paramètres",
-      "commands": "Commandes"
-    },
-    "pin": "Épingler le panneau",
-    "unpin": "Détacher le panneau",
-    "close": "Fermer le panneau",
-    "commands": {
-      "searchPlaceholder": "Rechercher des commandes…",
-      "noProject": "Sélectionnez un projet pour voir ses commandes.",
-      "loading": "Chargement des commandes…",
-      "empty": "Aucune commande disponible pour ce projet.",
-      "noMatches": "Aucune commande ne correspond à votre recherche.",
-      "loadError": "Impossible de charger les commandes.",
-      "groups": {
-        "builtIn": "Intégrées",
-        "custom": "Personnalisées",
-        "skills": "Skills"
-      },
-      "insertTitle": "Insérer {{command}} dans le chat"
-    }
-  },
   "terminalShortcuts": {
     "title": "Raccourcis terminal",
     "sectionKeys": "Touches",
@@ -615,5 +574,10 @@
     "installAriaLabel": "URL du dépôt git du plugin",
     "tab": "onglet",
     "runningStatus": "en cours"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Afficher les paramètres bruts",
+    "showThinkingLabel": "Afficher la réflexion",
+    "toolDisplayTitle": "Affichage des outils"
   }
 }

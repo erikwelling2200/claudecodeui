@@ -16,8 +16,10 @@ type WorktreeClaim = {
 
 type WorktreeClaimsSidebarProps = {
   sessionId: string | null;
-  /** Rendered above the task list; the sidebar shows while this is set, even with no tasks or claims. */
+  /** Rendered above the task list. */
   children?: ReactNode;
+  /** Floats over the screen's right edge instead of taking a column of the layout, for screens too narrow to share. */
+  overlay?: boolean;
 };
 
 // Claims are taken by the chat's hooks and run out on their own, and branches change with each edit; nothing announces either, so both are polled.
@@ -29,10 +31,10 @@ const REFRESH_INTERVAL_MS = 15000;
  * it holds with a release button each, and per repository the branch it last
  * edited or committed on, which stays after its locks are released.
  */
-export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSidebarProps) {
+export function WorktreeClaimsSidebar({ sessionId, children, overlay = false }: WorktreeClaimsSidebarProps) {
   const { t } = useTranslation();
   const tasks = useSessionTasks(sessionId);
-  // The chat's live claims, refreshed on an interval; empty hides the sidebar.
+  // The chat's live claims, refreshed on an interval.
   const [claims, setClaims] = useState<WorktreeClaim[]>([]);
   const [branches, setBranches] = useState<SessionBranch[]>([]);
   // `unit + suffix` of the claim whose release request is in flight, to disable its button.
@@ -78,10 +80,10 @@ export function WorktreeClaimsSidebar({ sessionId, children }: WorktreeClaimsSid
     }
   }, [refresh]);
 
-  if (!children && claims.length === 0 && branches.length === 0 && tasks.length === 0) return null;
+  const placementClass = overlay ? 'fixed right-0 top-0 z-40 h-full bg-background shadow-xl' : 'bg-card/40';
 
   return (
-    <aside className="hidden w-64 flex-shrink-0 flex-col gap-3 overflow-y-auto border-l border-border/60 bg-card/40 p-3 lg:flex">
+    <aside className={`flex w-64 flex-shrink-0 flex-col gap-3 overflow-y-auto border-l border-border/60 p-3 ${placementClass}`}>
       {children}
       {tasks.length > 0 && <SessionTasksSection tasks={tasks} />}
       {claims.length > 0 && (

@@ -49,47 +49,6 @@
     "resetToDefaults": "重設為預設值",
     "cancelChanges": "取消變更"
   },
-  "quickSettings": {
-    "title": "快速設定",
-    "sections": {
-      "appearance": "外觀",
-      "toolDisplay": "工具顯示",
-      "inputSettings": "輸入設定"
-    },
-    "darkMode": "深色模式",
-    "showRawParameters": "顯示原始參數",
-    "showThinking": "顯示思考過程",
-    "sendByCtrlEnter": "使用 Ctrl+Enter 傳送",
-    "sendByCtrlEnterDescription": "啟用後，按 Ctrl+Enter 傳送訊息，而不是僅按 Enter。這對於使用輸入法的使用者可以避免意外傳送。",
-    "dragHandle": {
-      "dragging": "正在拖曳手柄",
-      "closePanel": "關閉設定面板",
-      "openPanel": "開啟設定面板",
-      "draggingStatus": "正在拖曳...",
-      "toggleAndMove": "點擊切換，拖曳移動"
-    },
-    "tabs": {
-      "settings": "設定",
-      "commands": "指令"
-    },
-    "pin": "固定面板",
-    "unpin": "取消固定面板",
-    "close": "關閉面板",
-    "commands": {
-      "searchPlaceholder": "搜尋指令…",
-      "noProject": "選擇一個專案以檢視其指令。",
-      "loading": "正在載入指令…",
-      "empty": "此專案沒有可用的指令。",
-      "noMatches": "沒有符合搜尋的指令。",
-      "loadError": "無法載入指令。",
-      "groups": {
-        "builtIn": "內建",
-        "custom": "自訂",
-        "skills": "技能"
-      },
-      "insertTitle": "將 {{command}} 插入聊天"
-    }
-  },
   "terminalShortcuts": {
     "title": "終端機快速鍵",
     "sectionKeys": "按鍵",
@@ -559,5 +518,10 @@
     "installAriaLabel": "外掛 git 儲存庫 URL",
     "tab": "分頁",
     "runningStatus": "執行中"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "顯示原始參數",
+    "showThinkingLabel": "顯示思考過程",
+    "toolDisplayTitle": "工具顯示"
   }
 }

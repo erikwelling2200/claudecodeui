@@ -65,48 +65,6 @@
     "format": "오디오 형식",
     "note": "사용자 지정 기본 URL은 브라우저에서 직접 호출되므로 브라우저 CORS 요청을 허용해야 합니다. 비워두면 서버에 설정된 백엔드를 사용합니다."
   },
-  "quickSettings": {
-    "title": "빠른 설정",
-    "sections": {
-      "appearance": "외관",
-      "toolDisplay": "도구 표시",
-      "inputSettings": "입력 설정"
-    },
-    "darkMode": "다크 모드",
-    "showRawParameters": "Raw 파라미터 표시",
-    "showThinking": "생각 과정 표시",
-    "sendByCtrlEnter": "Ctrl+Enter로 전송",
-    "voiceEnabled": "음성 (마이크 + 소리 내어 읽기)",
-    "sendByCtrlEnterDescription": "활성화하면 Enter 대신 Ctrl+Enter로 메시지를 전송합니다. IME 사용자가 실수로 전송하는 것을 방지하는 데 유용합니다.",
-    "dragHandle": {
-      "dragging": "드래그 핸들",
-      "closePanel": "설정 패널 닫기",
-      "openPanel": "설정 패널 열기",
-      "draggingStatus": "드래그 중...",
-      "toggleAndMove": "클릭하여 토글, 드래그하여 이동"
-    },
-    "tabs": {
-      "settings": "설정",
-      "commands": "명령어"
-    },
-    "pin": "패널 고정",
-    "unpin": "패널 고정 해제",
-    "close": "패널 닫기",
-    "commands": {
-      "searchPlaceholder": "명령어 검색…",
-      "noProject": "프로젝트를 선택하면 명령어가 표시됩니다.",
-      "loading": "명령어 불러오는 중…",
-      "empty": "이 프로젝트에서 사용할 수 있는 명령어가 없습니다.",
-      "noMatches": "검색과 일치하는 명령어가 없습니다.",
-      "loadError": "명령어를 불러올 수 없습니다.",
-      "groups": {
-        "builtIn": "기본 제공",
-        "custom": "사용자 정의",
-        "skills": "스킬"
-      },
-      "insertTitle": "{{command}}을(를) 채팅에 삽입"
-    }
-  },
   "terminalShortcuts": {
     "title": "터미널 단축키",
     "sectionKeys": "키",
@@ -640,5 +598,10 @@
     "installAriaLabel": "플러그인 git 저장소 URL",
     "tab": "탭",
     "runningStatus": "실행 중"
+  },
+  "messagesSettings": {
+    "showRawParametersLabel": "Raw 파라미터 표시",
+    "showThinkingLabel": "생각 과정 표시",
+    "toolDisplayTitle": "도구 표시"
   }
 }
