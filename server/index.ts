@@ -67,6 +67,7 @@ import browserUseMcpRoutes from './modules/browser-use/browser-use-mcp.routes.js
 import { browserUseService } from './modules/browser-use/browser-use.service.js';
 import { initializeDatabase, sessionsDb } from './modules/database/index.js';
 import { configureWebPush } from './modules/notifications/index.js';
+import { warmChatSearchIndex } from './modules/providers/services/chat-search.service.js';
 
 const __dirname = getModuleDirectory(import.meta.url);
 // The server source runs from /server, while the compiled output runs from /dist-server/server.
@@ -391,6 +392,7 @@ function listenOnce(): Promise<void> {
 // A replacement spawned by a restart starts while the old process is still shutting down and holding the port.
 const REPLACEMENT_LISTEN_TIMEOUT_MS = 30_000;
 const REPLACEMENT_LISTEN_RETRY_MS = 250;
+const CHAT_SEARCH_WARMUP_DELAY_MS = 10_000;
 
 async function listen(): Promise<void> {
     const deadline = Date.now() + REPLACEMENT_LISTEN_TIMEOUT_MS;
@@ -471,6 +473,12 @@ async function startServer() {
             console.log(`${terminalTextStyles.info('[INFO]')} Replacing server process ${REPLACES_PID}; waiting for it to release port ${SERVER_PORT}`);
         }
         await listen();
+        // After startup has settled, so reading every transcript never competes with the first page loads.
+        setTimeout(() => {
+            warmChatSearchIndex().catch((error: unknown) => {
+                console.error('[chat-search] Index warm-up failed:', getErrorMessage(error));
+            });
+        }, CHAT_SEARCH_WARMUP_DELAY_MS);
         const appInstallPath = APP_ROOT;
         await writeLocalServerMarker().catch((error) => {
             console.warn('[WARN] Could not write local server marker:', error.message);

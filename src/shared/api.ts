@@ -3,7 +3,7 @@ import {
   getStoredAuthToken,
   storeAuthToken,
 } from '@/shared/authToken';
-import type { CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
+import type { ChatSearchScope, CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
@@ -274,13 +274,6 @@ export const api = {
   // a query parameter on the streaming endpoints below.
   cloneProjectProgressUrl: ({ cloneId }: { cloneId: string }) =>
     `/api/projects/clone-progress${query({ cloneId, token: getStoredAuthToken() })}`,
-  searchConversationsUrl: (searchQuery: string, limit = 50) =>
-    `/api/providers/search/sessions${query({
-      q: searchQuery,
-      limit,
-      token: getStoredAuthToken(),
-    })}`,
-
   // Session endpoints. Provider/project metadata are resolved by the backend
   // from the session id.
   // Session deletion mirrors project deletion:
@@ -289,9 +282,12 @@ export const api = {
   deleteSession: (sessionId: string, hardDelete = false, stopProcesses = false) =>
     del(`/api/providers/sessions/${sessionId}${query({ force: hardDelete, stopProcesses })}`),
   getArchivedSessions: () => get('/api/providers/sessions/archived'),
-  // Archived sessions whose messages typed by the user match `searchQuery` (at least 2 characters).
-  searchArchivedSessions: (searchQuery: string, signal?: AbortSignal) =>
-    get(`/api/providers/search/archived-sessions${query({ q: searchQuery })}`, { signal }),
+  // Chats whose title or typed prompts contain `searchQuery` (at least 2 characters). `source` labels the timing metrics.
+  searchChats: (
+    { searchQuery, scope, source, limit = 50 }: { searchQuery: string; scope: ChatSearchScope; source: string; limit?: number },
+    signal?: AbortSignal,
+  ) => get(`/api/providers/search/chats${query({ q: searchQuery, scope, source, limit })}`, { signal }),
+  chatSearchMetrics: () => get('/api/providers/search/chats/metrics'),
   // Resolves one session (by app id or provider-native id) to its metadata and
   // owning project — used when a /session/<id> URL isn't in loaded payloads.
   sessionDetails: (sessionId: string) =>

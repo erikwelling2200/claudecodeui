@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -81,64 +81,72 @@ test('session creation route names a CloudCLI session from the initial message',
   });
 });
 
-test('conversation search streams title matches before transcript results', async () => {
+type ChatSearchPayload = {
+  data: {
+    sessions: Array<{ sessionId: string; titleHighlight: { start: number; end: number } | null; promptMatchCount: number; isArchived: boolean }>;
+    timing: { totalMs: number; filesParsed: number; filesAppended: number };
+  };
+};
+
+async function searchChatsRoute(baseUrl: string, query: string, scope: string): Promise<ChatSearchPayload['data']> {
+  const response = await fetch(`${baseUrl}/api/providers/search/chats?q=${encodeURIComponent(query)}&scope=${scope}&source=test`);
+  assert.equal(response.status, 200);
+  return (await response.json() as ChatSearchPayload).data;
+}
+
+const claudeLine = (row: Record<string, unknown>) => `${JSON.stringify({ sessionId: 'claude-session', timestamp: '2026-08-12T09:00:00.000Z', ...row })}\n`;
+
+test('chat search matches titles and typed prompts, never replies or agent messages', async () => {
   await withProviderServer(async (baseUrl, workspacePath) => {
-    sessionsDb.createAppSession(
-      'title-only-session',
-      'codex',
-      workspacePath,
-      'Release planning notes',
-    );
-    const transcriptPath = path.join(path.dirname(workspacePath), 'codex-search.jsonl');
-    await writeFile(transcriptPath, `${JSON.stringify({
+    sessionsDb.createAppSession('title-only-session', 'codex', workspacePath, 'Release planning notes');
+
+    const codexPath = path.join(path.dirname(workspacePath), 'codex-search.jsonl');
+    await writeFile(codexPath, `${JSON.stringify({
       type: 'event_msg',
       timestamp: '2026-08-12T09:00:00.000Z',
-      payload: {
-        type: 'user_message',
-        kind: 'plain',
-        message: 'Release planning also appears in this conversation.',
-      },
+      payload: { type: 'user_message', kind: 'plain', message: 'Release planning also appears in this conversation.' },
     })}\n`);
-    sessionsDb.createSession(
-      'transcript-session',
-      'codex',
-      workspacePath,
-      'Unrelated session',
-      undefined,
-      undefined,
-      transcriptPath,
-    );
+    sessionsDb.createSession('codex-session', 'codex', workspacePath, 'Unrelated session', undefined, undefined, codexPath);
 
-    const response = await fetch(
-      `${baseUrl}/api/providers/search/sessions?q=release%20planning&limit=50`,
-    );
-    const eventStream = await response.text();
-    const titleEventIndex = eventStream.indexOf('event: title-results');
-    const conversationEventIndex = eventStream.indexOf('event: result');
-    const doneEventIndex = eventStream.indexOf('event: done');
+    const claudePath = path.join(path.dirname(workspacePath), 'claude-search.jsonl');
+    await writeFile(claudePath, [
+      claudeLine({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'Please fix the flaky gizmo test' } }),
+      claudeLine({ type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'text', text: 'The zebra crossing is fixed.' }] } }),
+      claudeLine({ type: 'user', uuid: 'u2', message: { role: 'user', content: '<agent-message from="helper">walrus report</agent-message>' } }),
+    ].join(''));
+    sessionsDb.createSession('claude-session', 'claude', workspacePath, 'Claude chat', undefined, undefined, claudePath);
 
-    assert.equal(response.status, 200);
-    assert.ok(titleEventIndex >= 0);
-    assert.ok(conversationEventIndex > titleEventIndex);
-    assert.ok(doneEventIndex > titleEventIndex);
+    const releaseHits = await searchChatsRoute(baseUrl, 'RELEASE PLANNING', 'active');
+    assert.deepEqual(releaseHits.sessions.map((hit) => hit.sessionId).sort(), ['codex-session', 'title-only-session']);
+    assert.deepEqual(releaseHits.sessions.find((hit) => hit.sessionId === 'title-only-session')?.titleHighlight, { start: 0, end: 16 });
+    assert.equal(releaseHits.sessions.find((hit) => hit.sessionId === 'codex-session')?.promptMatchCount, 1);
 
-    const titleDataLine = eventStream
-      .slice(titleEventIndex, conversationEventIndex)
-      .split('\n')
-      .find((line) => line.startsWith('data: '));
-    assert.ok(titleDataLine);
+    assert.deepEqual((await searchChatsRoute(baseUrl, 'flaky gizmo', 'active')).sessions.map((hit) => hit.sessionId), ['claude-session']);
+    assert.equal((await searchChatsRoute(baseUrl, 'zebra', 'active')).sessions.length, 0);
+    assert.equal((await searchChatsRoute(baseUrl, 'walrus', 'active')).sessions.length, 0);
+  });
+});
 
-    const titlePayload = JSON.parse(titleDataLine.slice('data: '.length)) as {
-      titleResults: Array<{
-        sessionId: string;
-        sessionTitle: string;
-        provider: string;
-      }>;
-    };
-    assert.equal(titlePayload.titleResults.length, 1);
-    assert.equal(titlePayload.titleResults[0]?.sessionId, 'title-only-session');
-    assert.equal(titlePayload.titleResults[0]?.sessionTitle, 'Release planning notes');
-    assert.equal(titlePayload.titleResults[0]?.provider, 'codex');
+test('chat search splits archived chats from active ones and picks up appended prompts', async () => {
+  await withProviderServer(async (baseUrl, workspacePath) => {
+    const codexPath = path.join(path.dirname(workspacePath), 'codex-archive.jsonl');
+    const prompt = (message: string) => `${JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message } })}\n`;
+    await writeFile(codexPath, prompt('first prompt about otters'));
+    sessionsDb.createSession('archived-session', 'codex', workspacePath, 'Old work', undefined, undefined, codexPath);
+    sessionsDb.updateSessionIsArchived('archived-session', true);
+
+    assert.equal((await searchChatsRoute(baseUrl, 'otters', 'active')).sessions.length, 0);
+    const archivedHits = await searchChatsRoute(baseUrl, 'otters', 'archived');
+    assert.deepEqual(archivedHits.sessions.map((hit) => [hit.sessionId, hit.isArchived]), [['archived-session', true]]);
+    assert.equal((await searchChatsRoute(baseUrl, 'otters', 'all')).sessions.length, 1);
+
+    await appendFile(codexPath, prompt('second prompt about beavers'));
+    // Past the window in which a just-checked transcript is trusted without a stat.
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    const appended = await searchChatsRoute(baseUrl, 'beavers', 'archived');
+    assert.deepEqual(appended.sessions.map((hit) => hit.sessionId), ['archived-session']);
+    assert.equal(appended.timing.filesAppended, 1);
+    assert.equal(appended.timing.filesParsed, 0);
   });
 });
 

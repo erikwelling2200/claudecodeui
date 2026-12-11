@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import type {
+  ChatSearchHit,
   LLMProvider,
   Project,
   ProjectSession,
@@ -196,12 +197,36 @@ const sessionMatchesSearch = (session: ProjectSession, normalizedSearch: string)
     (value) => typeof value === 'string' && value.toLowerCase().includes(normalizedSearch),
   );
 
-// Chats are matched among the sessions already loaded per project; older ones are reached through the Conversations tab.
-export const filterProjects = (projects: Project[], searchFilter: string): FilteredProjects => {
+/** A row for a chat the server found but the sidebar has not loaded yet (older than the loaded page). */
+const sessionFromHit = (hit: ChatSearchHit): ProjectSession => ({
+  id: hit.sessionId,
+  summary: hit.sessionTitle,
+  lastActivity: hit.lastActivity ?? undefined,
+  updated_at: hit.lastActivity ?? undefined,
+  created_at: hit.createdAt ?? undefined,
+  provider: hit.provider,
+  __provider: hit.provider,
+  parentSessionId: hit.parentSessionId,
+  __projectId: hit.projectId ?? undefined,
+});
+
+/**
+ * Keeps the projects whose name or path matches, with all their chats, and the projects with matching chats, with
+ * only those. A chat matches by its loaded title, or through `chatHits`: the server's title and typed-prompt search
+ * over every chat, loaded or not.
+ */
+export const filterProjects = (projects: Project[], searchFilter: string, chatHits: ChatSearchHit[] = []): FilteredProjects => {
   const chatMatchedProjectIds = new Set<string>();
   const normalizedSearch = searchFilter.trim().toLowerCase();
   if (!normalizedSearch) {
     return { projects, chatMatchedProjectIds };
+  }
+
+  const hitsByProjectId = new Map<string, ChatSearchHit[]>();
+  for (const hit of chatHits) {
+    if (hit.projectId) {
+      hitsByProjectId.set(hit.projectId, [...(hitsByProjectId.get(hit.projectId) ?? []), hit]);
+    }
   }
 
   const matchedProjects = projects.reduce<Project[]>((acc, project) => {
@@ -214,7 +239,14 @@ export const filterProjects = (projects: Project[], searchFilter: string): Filte
       return acc;
     }
 
-    const matchingSessions = (project.sessions ?? []).filter((session) => sessionMatchesSearch(session, normalizedSearch));
+    const projectHits = hitsByProjectId.get(project.projectId) ?? [];
+    const hitIds = new Set(projectHits.map((hit) => hit.sessionId));
+    const loadedSessions = project.sessions ?? [];
+    const loadedIds = new Set(loadedSessions.map((session) => String(session.id)));
+    const matchingSessions = [
+      ...loadedSessions.filter((session) => hitIds.has(String(session.id)) || sessionMatchesSearch(session, normalizedSearch)),
+      ...projectHits.filter((hit) => !loadedIds.has(hit.sessionId)).map(sessionFromHit),
+    ];
     if (matchingSessions.length === 0) {
       return acc;
     }

@@ -5,11 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/database/index.js';
-import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
+import { searchChats } from '@/modules/providers/services/chat-search.service.js';
 
 async function withIsolatedDatabase(runTest: (tempDirectory: string) => Promise<void>): Promise<void> {
   const previousDatabasePath = process.env.DATABASE_PATH;
-  const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'archived-message-search-'));
+  const tempDirectory = await mkdtemp(path.join(os.tmpdir(), 'chat-search-'));
 
   closeConnection();
   process.env.DATABASE_PATH = path.join(tempDirectory, 'auth.db');
@@ -41,15 +41,28 @@ async function addCodexSession(tempDirectory: string, id: string, lines: string[
   sessionsDb.updateSessionIsArchived(id, archived);
 }
 
-test('archived message search matches only what the user typed, only in archived sessions', async () => {
+test('archived chat search matches only what the user typed, only in archived sessions', async () => {
   await withIsolatedDatabase(async (tempDirectory) => {
     await addCodexSession(tempDirectory, 'typed-by-user', [userLine('please fix the flaky widget test'), assistantLine('done')], true);
     await addCodexSession(tempDirectory, 'said-by-assistant', [userLine('hello'), assistantLine('the widget is fine')], true);
     await addCodexSession(tempDirectory, 'still-open', [userLine('another widget question')], false);
 
-    const matches = await sessionConversationsSearchService.searchArchivedUserMessages('widget', new AbortController().signal);
+    const result = await searchChats({ query: 'widget', scope: 'archived', limit: 50, source: 'test' });
 
-    assert.deepEqual(matches.map((match) => match.sessionId), ['typed-by-user']);
-    assert.match(matches[0].snippet, /flaky widget/);
+    assert.deepEqual(result.sessions.map((hit) => hit.sessionId), ['typed-by-user']);
+    assert.match(result.sessions[0].matches[0].snippet, /flaky widget/);
+    assert.deepEqual(result.sessions[0].matches[0].highlights, [{ start: 21, end: 27 }]);
+  });
+});
+
+test('chat search finds the whole query as one substring, like in-chat find', async () => {
+  await withIsolatedDatabase(async (tempDirectory) => {
+    await addCodexSession(tempDirectory, 'phrase', [userLine('Merge Develop into every branch')], false);
+    await addCodexSession(tempDirectory, 'words-apart', [userLine('develop the merge tool')], false);
+
+    const result = await searchChats({ query: '  merge develop ', scope: 'active', limit: 50, source: 'test' });
+
+    assert.deepEqual(result.sessions.map((hit) => hit.sessionId), ['phrase']);
+    assert.equal(result.timing.sessionsSearched, 2);
   });
 });

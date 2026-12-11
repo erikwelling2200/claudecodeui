@@ -1,25 +1,10 @@
 import { memo } from 'react';
 
-import { useProjectCommandState } from '@/modules/project-workspace/context/ProjectsStateContext';
 import { CommandPalette } from '@/modules/command-palette';
 
-/** Rendered by ProjectWorkspaceShell to bind this module's project state to the command-palette module. */
+/** Rendered by ProjectWorkspaceShell so the palette lives inside the router and can open a chat. */
 function ProjectCommandPalette() {
-  const {
-    selectedProject,
-    handleNewSession,
-    openSettings,
-    setActiveTab,
-  } = useProjectCommandState();
-
-  return (
-    <CommandPalette
-      selectedProject={selectedProject}
-      onStartNewChat={handleNewSession}
-      onOpenSettings={openSettings}
-      onShowTab={setActiveTab}
-    />
-  );
+  return <CommandPalette />;
 }
 
 export default memo(ProjectCommandPalette);
