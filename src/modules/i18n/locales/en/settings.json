@@ -936,7 +936,6 @@
     "loadFailed": "Could not load the message settings.",
     "saveFailed": "Could not save the message settings.",
     "showRawParametersLabel": "Show raw parameters",
-    "showThinkingLabel": "Show thinking",
     "toolDisplayTitle": "Tool Display"
   }
 }

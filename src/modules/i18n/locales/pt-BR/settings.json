@@ -842,7 +842,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Mostrar parâmetros brutos",
-    "showThinkingLabel": "Mostrar raciocínio",
     "toolDisplayTitle": "Exibição de ferramentas"
   }
 }

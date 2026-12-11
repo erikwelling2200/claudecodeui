@@ -520,7 +520,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "生パラメータを表示",
-    "showThinkingLabel": "思考を表示",
     "toolDisplayTitle": "ツール表示"
   }
 }

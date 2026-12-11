@@ -526,7 +526,6 @@
   },
   "messagesSettings": {
     "showRawParametersLabel": "Mostra parametri grezzi",
-    "showThinkingLabel": "Mostra ragionamento",
     "toolDisplayTitle": "Visualizzazione strumenti"
   }
 }
