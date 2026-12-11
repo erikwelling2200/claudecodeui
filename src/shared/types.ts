@@ -1956,56 +1956,57 @@ export type SettingsProject = {
 
 //----------------- SIDEBAR SEARCH ------------
 
-/** Full result set of a conversation search, combining per-project message matches, session-title matches, the total match count and the query that produced them. */
-export type ConversationSearchResults = {
-  results: ConversationProjectResult[];
-  titleResults: SessionTitleSearchResult[];
-  totalMatches: number;
-  query: string;
-};
+/** Which chats a chat search covers: visible ones, archived ones (or in an archived project), or both. */
+export type ChatSearchScope = 'active' | 'archived' | 'all';
 
-/** Progress of an in-flight conversation search, reported as the number of projects scanned out of the total so the UI can show how far the scan has got. */
-export type SearchProgress = {
-  scannedProjects: number;
-  totalProjects: number;
-};
-
-/** One session whose title matched a conversation search, carrying enough project and session identity to open that session directly. */
-export type SessionTitleSearchResult = {
-  sessionId: string;
-  provider: string;
-  projectId: string | null;
-  projectDisplayName: string;
-  sessionTitle: string;
-  lastActivity: string | null;
-};
-
-/** All conversation matches found inside a single project during a search, grouped so the results can be rendered under one project heading. */
-export type ConversationProjectResult = {
-  // Emitted by the provider search service so the sidebar can map a
-  // match back to the Project in its current state by projectId.
-  projectId: string | null;
-  projectName: string;
-  projectDisplayName: string;
-  sessions: ConversationSession[];
-};
-
-/** One session within a ConversationProjectResult, pairing the session's summary with the individual message matches found in it. */
-type ConversationSession = {
-  sessionId: string;
-  sessionSummary: string;
-  provider?: string;
-  matches: ConversationMatch[];
-};
-
-/** A single matching message from a conversation search, holding the author role, the surrounding snippet and the ranges to highlight inside that snippet. */
-type ConversationMatch = {
-  role: string;
+/** One prompt the user typed that contains the query, newest first within its chat. */
+export type ChatSearchPromptMatch = {
   snippet: string;
   highlights: SnippetHighlight[];
   timestamp: string | null;
-  provider?: string;
-  messageUuid?: string | null;
+  messageUuid: string | null;
+};
+
+/** One chat whose title or typed prompts contain the query, with enough project identity to open it. */
+export type ChatSearchHit = {
+  sessionId: string;
+  provider: LLMProvider;
+  projectId: string | null;
+  projectPath: string | null;
+  projectDisplayName: string;
+  sessionTitle: string;
+  titleHighlight: SnippetHighlight | null;
+  parentSessionId: string | null;
+  createdAt: string | null;
+  lastActivity: string | null;
+  isArchived: boolean;
+  isProjectArchived: boolean;
+  promptMatchCount: number;
+  matches: ChatSearchPromptMatch[];
+};
+
+/** Where the server's time went for one chat search. */
+export type ChatSearchTiming = {
+  totalMs: number;
+  refreshMs: number;
+  matchMs: number;
+  sessionsSearched: number;
+  promptsSearched: number;
+  filesChecked: number;
+  filesParsed: number;
+  filesAppended: number;
+  bytesRead: number;
+};
+
+/** A finished chat search: matching chats, most recent first, and how long it took. */
+export type ChatSearchResult = {
+  query: string;
+  scope: ChatSearchScope;
+  sessions: ChatSearchHit[];
+  totalSessions: number;
+  timing: ChatSearchTiming;
+  /** Measured in the browser, from sending the request to having the parsed answer. */
+  roundTripMs: number;
 };
 
 /** A start/end character range within a search-result snippet that should be visually marked as the matched text. */

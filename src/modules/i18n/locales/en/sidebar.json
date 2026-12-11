@@ -61,7 +61,7 @@
     "save": "Save",
     "cancel": "Cancel",
     "clearSearch": "Clear search",
-    "openCommandPalette": "Open command palette",
+    "openCommandPalette": "Search all chats, archived included",
     "attentionRequiredIndicator": "Session needs attention",
     "backgroundWorkIndicator": "Background work running",
     "editProject": "Edit project"
@@ -179,6 +179,8 @@
     "conversationContents": "Conversation contents",
     "noResults": "No results found",
     "tryDifferentQuery": "Try a different search query",
+    "chatCount_one": "{{count}} chat",
+    "chatCount_other": "{{count}} chats",
     "matches_one": "{{count}} match",
     "matches_other": "{{count}} matches",
     "projectsScanned_one": "{{count}} project scanned",

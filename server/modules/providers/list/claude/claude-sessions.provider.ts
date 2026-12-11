@@ -509,7 +509,7 @@ async function readTranscriptRows(jsonlPath: string, providerSessionId: string):
  * is the user (`human`) or another agent (`peer`): a subagent's hand-back or another
  * chat's message, whose bare prompt `parseAgentMessage` turns into the message itself.
  */
-function readSteeredPromptRow(row: AnyRecord): AnyRecord | null {
+export function readSteeredPromptRow(row: AnyRecord): AnyRecord | null {
   const attachment = row.type === 'attachment' ? row.attachment : null;
   const originKind = attachment?.origin?.kind ?? 'human';
   if (

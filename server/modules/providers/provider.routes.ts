@@ -9,7 +9,9 @@ import { providerModelsService } from '@/modules/providers/services/provider-mod
 import { providerRuntimeService } from '@/modules/providers/services/provider-runtime.service.js';
 import { providerTokenUsageService } from '@/modules/providers/services/provider-token-usage.service.js';
 import { providerSkillsService } from '@/modules/providers/services/skills.service.js';
-import { sessionConversationsSearchService } from '@/modules/providers/services/session-conversations-search.service.js';
+import { searchChats } from '@/modules/providers/services/chat-search.service.js';
+import type { ChatSearchScope } from '@/modules/providers/services/chat-search.service.js';
+import { chatSearchMetrics } from '@/modules/providers/services/chat-search-metrics.js';
 import { sessionPermissionModeService } from '@/modules/providers/services/session-permission-mode.service.js';
 import { sessionsService } from '@/modules/providers/services/sessions.service.js';
 import type {
@@ -412,6 +414,20 @@ const parseSessionSearchQuery = (value: unknown): string => {
   }
 
   return query;
+};
+
+const CHAT_SEARCH_SCOPES = new Set<ChatSearchScope>(['active', 'archived', 'all']);
+
+const parseChatSearchScope = (value: unknown): ChatSearchScope => {
+  const scope = readOptionalQueryString(value) ?? 'all';
+  if (!CHAT_SEARCH_SCOPES.has(scope as ChatSearchScope)) {
+    throw new AppError('scope must be active, archived or all.', {
+      code: 'INVALID_QUERY_PARAMETER',
+      statusCode: 400,
+    });
+  }
+
+  return scope as ChatSearchScope;
 };
 
 const parseSessionSearchLimit = (value: unknown): number => {
@@ -1198,8 +1214,11 @@ router.get(
   }),
 );
 
-router.get('/search/archived-sessions', asyncHandler(async (req: Request, res: Response) => {
+router.get('/search/chats', asyncHandler(async (req: Request, res: Response) => {
   const query = parseSessionSearchQuery(req.query.q);
+  const limit = parseSessionSearchLimit(req.query.limit);
+  const scope = parseChatSearchScope(req.query.scope);
+  const source = readOptionalQueryString(req.query.source) ?? 'unknown';
   const abortController = new AbortController();
   // The response, not the request: a GET's request stream can close before the client goes away.
   res.on('close', () => {
@@ -1208,65 +1227,12 @@ router.get('/search/archived-sessions', asyncHandler(async (req: Request, res: R
     }
   });
 
-  const sessions = await sessionConversationsSearchService.searchArchivedUserMessages(query, abortController.signal);
-  res.json(createApiSuccessResponse({ sessions }));
+  const result = await searchChats({ query, scope, limit, source, signal: abortController.signal });
+  res.json(createApiSuccessResponse(result));
 }));
 
-router.get('/search/sessions', asyncHandler(async (req: Request, res: Response) => {
-  const query = parseSessionSearchQuery(req.query.q);
-  const limit = parseSessionSearchLimit(req.query.limit);
-
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no',
-  });
-
-  let closed = false;
-  const abortController = new AbortController();
-  req.on('close', () => {
-    closed = true;
-    abortController.abort();
-  });
-
-  try {
-    await sessionConversationsSearchService.search({
-      query,
-      limit,
-      signal: abortController.signal,
-      onTitleResults: (titleResults) => {
-        if (!closed) {
-          res.write(`event: title-results\ndata: ${JSON.stringify({ titleResults })}\n\n`);
-        }
-      },
-      onProgress: ({ projectResult, totalMatches, scannedProjects, totalProjects }) => {
-        if (closed) {
-          return;
-        }
-
-        if (projectResult) {
-          res.write(`event: result\ndata: ${JSON.stringify({ projectResult, totalMatches, scannedProjects, totalProjects })}\n\n`);
-          return;
-        }
-
-        res.write(`event: progress\ndata: ${JSON.stringify({ totalMatches, scannedProjects, totalProjects })}\n\n`);
-      },
-    });
-
-    if (!closed) {
-      res.write('event: done\ndata: {}\n\n');
-    }
-  } catch (error) {
-    console.error('Error searching conversations:', error);
-    if (!closed) {
-      res.write(`event: error\ndata: ${JSON.stringify({ error: 'Search failed' })}\n\n`);
-    }
-  } finally {
-    if (!closed) {
-      res.end();
-    }
-  }
-}));
+router.get('/search/chats/metrics', (_req: Request, res: Response) => {
+  res.json(createApiSuccessResponse(chatSearchMetrics.snapshot()));
+});
 
 export default router;
