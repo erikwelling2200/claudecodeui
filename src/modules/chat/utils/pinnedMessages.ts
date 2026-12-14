@@ -1,39 +1,37 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
 import type { SessionPrompt } from '@/shared/types';
+import {
+  readUserPreference,
+  refreshUserPreference,
+  subscribeToUserPreferences,
+  writeUserPreference,
+} from '@/shared/userSettings';
 
 /**
- * Messages the user pinned in a chat, kept in this browser's localStorage per session and listed in the sidebar beside
- * the chat. A pin is identified by its message's timestamp, which is also what the sidebar's jump back to it resolves.
+ * Messages the user pinned in a chat, listed in the sidebar beside it. Stored as the `pinnedMessages` user preference,
+ * a map from session id to that chat's pins, so they follow the user from one device to another. A pin is identified by
+ * its message's timestamp, which is also what the sidebar's jump back to it resolves.
  */
 
-const STORAGE_PREFIX = 'chat-pinned-messages:';
 // The sidebar shows three lines of a pin, so a long reply needs only its start stored.
 const MAX_PIN_TEXT_LENGTH = 2000;
 const EMPTY: SessionPrompt[] = [];
 
-// Parsed per session, so every subscriber gets the same array until the pins change.
-const cache = new Map<string, SessionPrompt[]>();
-const listeners = new Set<() => void>();
+type PinsBySession = Record<string, SessionPrompt[]>;
 
-function storageKey(sessionId: string): string {
-  return `${STORAGE_PREFIX}${sessionId}`;
+function readAllPins(): PinsBySession {
+  return readUserPreference<PinsBySession>('pinnedMessages', {});
 }
 
 export function readPinnedMessages(sessionId: string): SessionPrompt[] {
-  const cached = cache.get(sessionId);
-  if (cached) return cached;
-  const raw = window.localStorage.getItem(storageKey(sessionId));
-  const pins = raw ? (JSON.parse(raw) as SessionPrompt[]) : EMPTY;
-  cache.set(sessionId, pins);
-  return pins;
+  return readAllPins()[sessionId] ?? EMPTY;
 }
 
 function writePinnedMessages(sessionId: string, pins: SessionPrompt[]) {
-  if (pins.length) window.localStorage.setItem(storageKey(sessionId), JSON.stringify(pins));
-  else window.localStorage.removeItem(storageKey(sessionId));
-  cache.set(sessionId, pins);
-  listeners.forEach((listener) => listener());
+  const all = { ...readAllPins(), [sessionId]: pins };
+  if (!pins.length) delete all[sessionId];
+  writeUserPreference('pinnedMessages', all);
 }
 
 /** Pins the message, or unpins it when a pin with the same timestamp exists. Pins stay in transcript order. */
@@ -48,18 +46,18 @@ export function togglePinnedMessage(sessionId: string, message: SessionPrompt) {
   writePinnedMessages(sessionId, sorted);
 }
 
+// Picks up pins made on another device while this page sat in the background.
+function refreshOnReturn() {
+  if (document.visibilityState !== 'visible') return;
+  refreshUserPreference('pinnedMessages').catch((error: unknown) => console.error('Failed to refresh pinned messages:', error));
+}
+
 function subscribe(listener: () => void) {
-  listeners.add(listener);
-  // Another tab pinning in the same chat.
-  const onStorage = (event: StorageEvent) => {
-    if (!event.key?.startsWith(STORAGE_PREFIX)) return;
-    cache.delete(event.key.slice(STORAGE_PREFIX.length));
-    listener();
-  };
-  window.addEventListener('storage', onStorage);
+  const unsubscribe = subscribeToUserPreferences(listener);
+  document.addEventListener('visibilitychange', refreshOnReturn);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', onStorage);
+    unsubscribe();
+    document.removeEventListener('visibilitychange', refreshOnReturn);
   };
 }
 
