@@ -371,3 +371,12 @@ export const formatCompactAge = (
 /** Dates an API credit cycle start (00:00 UTC) as "20 Oct", in UTC so it never shows the day before west of Greenwich. */
 export const formatCreditCycleDay = (at: number): string =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+// ---------------------------
+
+//----------------- MCP SERVERS ------------
+/**
+ * Whether an MCP server is written and removed by a CloudCLI feature toggle (e.g. the Browser tab) rather than by the
+ * user. Show these read-only, so they are not edited or deleted out of sync with the feature.
+ */
+export const isManagedMcpServer = (serverName: string): boolean => serverName.startsWith('cloudcli-');
