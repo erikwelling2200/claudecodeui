@@ -302,6 +302,7 @@ function CommandPalette({
                   <CommandItem
                     key={f.path}
                     value={f.path}
+                    keywords={f.pasted ? [search] : undefined}
                     onSelect={() => run(() => ops.openFile(f.path))}
                   >
                     <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
