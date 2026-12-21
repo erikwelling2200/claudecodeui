@@ -42,8 +42,9 @@ const ACCOUNTS_KEY = 'claude_accounts';
 const ORDER_KEY = 'claude_account_order';
 // Kept so the bars and the limit checks have a reading right after a restart, before the first fetch lands.
 const USAGE_KEY = 'claude_account_usage';
-// Runs bill to the plan through this token, and the usage bars need the profile scope.
-const SCOPE = 'user:inference user:profile';
+// The scopes `claude /login` asks for: runs launched with this token load the account's claude.ai connectors only
+// with user:mcp_servers, and the usage bars need user:profile.
+const SCOPE = 'user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload';
 // A token is renewed this long before it expires, so a process launched with it keeps working for hours.
 const RENEW_BEFORE_MS = 3 * 3_600_000;
 const MAINTAIN_INTERVAL_MS = 5 * 60_000;
