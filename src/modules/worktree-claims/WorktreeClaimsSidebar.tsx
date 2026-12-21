@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 
 import { SessionTasksSection, useSessionTasks } from '@/modules/session-tasks';
 import { api, readApiJson } from '@/shared/api';
+import { useSidebarWidth, type PanelWidthConfig } from '@/shared/hooks/useSidebarWidth';
+import { ResizeHandle } from '@/shared/ui/ResizeHandle';
 import type { SessionBranch, WorktreeLockInfo } from '@/shared/types';
 import { getFolderName } from '@/shared/utils';
 
@@ -27,6 +29,8 @@ type WorktreeClaimsSidebarProps = {
 // Claims are taken by the chat's hooks and run out on their own, and branches change with each edit; nothing announces either, so both are polled.
 const REFRESH_INTERVAL_MS = 15000;
 
+const PANEL_WIDTH: PanelWidthConfig = { storageKey: 'session-sidebar-width', defaultWidth: 256, min: 200, max: 640 };
+
 /**
  * Rendered by the project-workspace module beside the chat: what that module
  * passes in as children, the task list this chat is keeping, the worktrees
@@ -42,6 +46,7 @@ export function WorktreeClaimsSidebar({ sessionId, children, footer, overlay = f
   const [branches, setBranches] = useState<SessionBranch[]>([]);
   // `unit + suffix` of the claim whose release request is in flight, to disable its button.
   const [releasingKey, setReleasingKey] = useState<string | null>(null);
+  const { width, setWidth, resetWidth } = useSidebarWidth(PANEL_WIDTH);
 
   const refresh = useCallback(async () => {
     if (!sessionId) {
@@ -83,10 +88,23 @@ export function WorktreeClaimsSidebar({ sessionId, children, footer, overlay = f
     }
   }, [refresh]);
 
-  const placementClass = overlay ? 'fixed right-0 top-0 z-40 h-full bg-background shadow-xl' : 'bg-card/40';
+  // The overlay keeps a fixed width: a screen too narrow to share has no room to drag it wider.
+  const placementClass = overlay ? 'fixed right-0 top-0 z-40 h-full w-64 bg-background shadow-xl' : 'relative';
 
   return (
-    <aside className={`flex w-64 flex-shrink-0 flex-col gap-3 overflow-y-auto border-l border-border/60 p-3 ${placementClass}`}>
+    <div className={`flex flex-shrink-0 ${placementClass}`} style={overlay ? undefined : { width }}>
+      {!overlay && (
+        <ResizeHandle
+          edge="left"
+          width={width}
+          min={PANEL_WIDTH.min}
+          max={PANEL_WIDTH.max}
+          onResize={setWidth}
+          onReset={resetWidth}
+          ariaLabel={t('worktreeClaims.sidebar.resize')}
+        />
+      )}
+      <aside className={`flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto border-l border-border/60 p-3 ${overlay ? '' : 'bg-card/40'}`}>
       {children}
       {tasks.length > 0 && <SessionTasksSection tasks={tasks} />}
       {claims.length > 0 && (
@@ -141,6 +159,7 @@ export function WorktreeClaimsSidebar({ sessionId, children, footer, overlay = f
         </>
       )}
       {footer}
-    </aside>
+      </aside>
+    </div>
   );
 }

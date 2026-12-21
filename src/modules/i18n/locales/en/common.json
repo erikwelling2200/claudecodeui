@@ -409,7 +409,8 @@
       "title": "Worktrees",
       "release": "Release",
       "freeAt": "Free at {{time}}",
-      "lastEdits": "Last edits"
+      "lastEdits": "Last edits",
+      "resize": "Resize side panel"
     },
     "groups": {
       "title": "Lockstep groups",
