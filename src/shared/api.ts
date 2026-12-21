@@ -770,8 +770,6 @@ export const api = {
   usage: {
     get: () => get('/api/usage'),
     refresh: () => post('/api/usage/refresh'),
-    startLogin: () => post('/api/usage/login'),
-    completeLogin: (code: string) => post('/api/usage/login/complete', { code }),
     claudeApiKey: () => get('/api/usage/claude-api-key'),
     saveClaudeApiKey: (key: string) => put('/api/usage/claude-api-key', { key }),
     removeClaudeApiKey: () => del('/api/usage/claude-api-key'),

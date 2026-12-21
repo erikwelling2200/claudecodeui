@@ -5,13 +5,13 @@ import type { ClaudeApiUsageRow } from '@/modules/database/index.js';
 
 type UsageLimitReading = { kind: string; percent: number; resetsAt: number };
 
-/** The subscriptions runs can be billed to, in the user's order; the CLI's own login has the id `login`. */
+/** The subscriptions runs can be billed to, in the user's order; this PC's own login has the id `login`. */
 type ClaudeAccountSource = {
   order(): string[];
-  /** The OAuth token a run on this account is launched with; null for the CLI login, and for an account that cannot be used now. */
+  /** The OAuth token a run on this account is launched with; null for this PC's login, and for an account that cannot be used now. */
   token(id: string): string | null;
   label(id: string): string;
-  /** The account's own limit bars; the CLI login's come from `readUsageLimits`. */
+  /** The account's own limit bars. */
   limits(id: string): UsageLimitReading[];
 };
 
@@ -21,8 +21,6 @@ type ClaudeBillingDependencies = {
   config: { get(key: string): string | null; set(key: string, value: string): void };
   spend: { record(costUsd: number, sessionId: string | null, at: number): void; sumSince(since: number): number };
   usage: { record(messageId: string, sessionId: string | null, usage: ClaudeApiUsageRow, at: number): void };
-  /** The latest plan-usage reading of the CLI login, the same one the sidebar's bars show. */
-  readUsageLimits: () => UsageLimitReading[];
   /** Extra subscriptions; without them the CLI login is the only one. */
   accounts?: ClaudeAccountSource;
   /** When the current API credit cycle began, in epoch milliseconds; spend is totalled from there. */
@@ -157,7 +155,7 @@ export function createClaudeBillingService(dependencies: ClaudeBillingDependenci
   }
 
   function usageLimits(id: string): UsageLimitReading[] {
-    return id === LOGIN_ACCOUNT_ID ? dependencies.readUsageLimits() : accounts.limits(id);
+    return accounts.limits(id);
   }
 
   function storedLimits(): Record<string, ClaudeBillingLimit> {
