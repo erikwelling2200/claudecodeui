@@ -68,6 +68,8 @@ type ChatInterfaceProps = {
   onShowAllTasks?: (() => void) | null;
   /** Receives this chat's first and last user message whenever either changes, for the sidebar beside the chat. */
   onPromptBookendsChange?: (bookends: SessionPromptBookends) => void;
+  /** Receives the loader of this chat's whole transcript, and null once the chat unmounts; file links fall back on it. */
+  onTranscriptLoaderChange?: (load: (() => Promise<ChatMessage[]>) | null) => void;
   /** A request to scroll to the user message sent at `timestamp`; each new object is a new request. */
   promptJumpRequest?: { timestamp: string } | null;
   /** The side panel's slot for the running background tasks; null while the panel is closed, which keeps them above the transcript. */
@@ -99,6 +101,7 @@ function ChatInterface({
   newSessionTrigger,
   onShowAllTasks,
   onPromptBookendsChange,
+  onTranscriptLoaderChange,
   promptJumpRequest,
   backgroundTasksSlot = null,
 }: ChatInterfaceProps) {
@@ -232,6 +235,11 @@ function ChatInterface({
   useEffect(() => {
     onPromptBookendsChange?.(promptBookends);
   }, [promptBookends, onPromptBookendsChange]);
+
+  useEffect(() => {
+    onTranscriptLoaderChange?.(loadFullTranscript);
+    return () => onTranscriptLoaderChange?.(null);
+  }, [loadFullTranscript, onTranscriptLoaderChange]);
 
   useEffect(() => {
     if (promptJumpRequest) jumpToPrompt(promptJumpRequest.timestamp);

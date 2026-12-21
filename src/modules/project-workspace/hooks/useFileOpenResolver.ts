@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 import { api } from '@/shared/api';
-import type { FileSearchResult, Project } from '@/shared/types';
+import type { ChatMessage, FileSearchResult, Project } from '@/shared/types';
 
 type FlatFile = {
   name: string;
@@ -43,6 +43,42 @@ const findBestMatch = (files: FlatFile[], ref: string): string | null => {
 // Enough to hold every same-named candidate in all but pathological projects.
 const SEARCH_LIMIT = 1000;
 
+const TOOL_PATH_KEYS = ['file_path', 'notebook_path'] as const;
+
+const readToolInput = (input: unknown): Record<string, unknown> | null => {
+  if (typeof input === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;
+    } catch {
+      return null;
+    }
+  }
+  return input && typeof input === 'object' ? input as Record<string, unknown> : null;
+};
+
+/**
+ * The absolute file paths the chat's tools read or wrote, newest first, so a match prefers the latest use.
+ * Exported for tests.
+ */
+export const collectToolFilePaths = (messages: ChatMessage[]): FlatFile[] => {
+  const seen = new Set<string>();
+  const files: FlatFile[] = [];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const input = readToolInput(messages[index].toolInput);
+    if (!input) continue;
+    for (const key of TOOL_PATH_KEYS) {
+      const value = input[key];
+      if (typeof value !== 'string') continue;
+      const filePath = normalize(value).trim();
+      if (!isAbsoluteRef(filePath) || seen.has(filePath)) continue;
+      seen.add(filePath);
+      files.push({ name: filePath.split('/').pop() || filePath, path: filePath });
+    }
+  }
+  return files;
+};
+
 /**
  * Resolves a possibly bare/partial file reference to the project file it most
  * likely names, through the server's project file search. A reference nothing
@@ -52,6 +88,8 @@ export function useFileReferenceResolver(
   selectedProject: Project | null | undefined,
   // The chat the reference came from: the search runs in the worktrees that chat works in.
   sessionId: string | null = null,
+  // The chat's whole transcript; a reference no project file matches is looked up among the files its tools used.
+  loadTranscript: (() => Promise<ChatMessage[]>) | null = null,
 ): (filePath: string) => Promise<string> {
   const projectId = selectedProject?.projectId;
   // The search matches the reference as a path when it holds a slash, otherwise by name,
@@ -86,8 +124,14 @@ export function useFileReferenceResolver(
     if (isAbsoluteRef(ref)) {
       return ref;
     }
-    return findBestMatch(await searchFiles(ref), ref) ?? ref;
-  }, [searchFiles]);
+    const projectMatch = findBestMatch(await searchFiles(ref), ref);
+    if (projectMatch) {
+      return projectMatch;
+    }
+    // A file outside the project, such as a plan in Downloads, is still one the chat itself opened by its full path.
+    const transcript = loadTranscript ? await loadTranscript().catch(() => []) : [];
+    return findBestMatch(collectToolFilePaths(transcript), ref) ?? ref;
+  }, [searchFiles, loadTranscript]);
 }
 
 /**
@@ -99,8 +143,9 @@ export function useFileOpenResolver(
   selectedProject: Project | null | undefined,
   onFileOpen: OnFileOpen,
   sessionId: string | null = null,
+  loadTranscript: (() => Promise<ChatMessage[]>) | null = null,
 ): OnFileOpen {
-  const resolveReference = useFileReferenceResolver(selectedProject, sessionId);
+  const resolveReference = useFileReferenceResolver(selectedProject, sessionId, loadTranscript);
   return useCallback(
     (filePath: string, diffInfo?: any, line?: number | null) => {
       void resolveReference(filePath).then((resolved) => onFileOpen(resolved, diffInfo, line));
