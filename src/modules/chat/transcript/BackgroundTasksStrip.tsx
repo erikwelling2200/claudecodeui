@@ -126,6 +126,13 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
     return null;
   }
 
+  // An agent's task carries the agent's id, and so does a SendMessage that resumed it: both lead to the agent's own row.
+  const agentRows = messages.filter((message) => message.isSubagentContainer && message.toolId);
+  const agentRowByTaskId = new Map(agentRows.map((message) => [readBackgroundTaskId(message), message]));
+  const agentRowByToolId = new Map(agentRows.map((message) => [message.toolId, message]));
+  const findAgentRow = (taskId: string | undefined, toolUseId: string | undefined) =>
+    (toolUseId ? agentRowByToolId.get(toolUseId) : undefined) ?? (taskId ? agentRowByTaskId.get(taskId) : undefined);
+
   const itemClass = isPanel ? 'flex min-w-0 w-full items-center' : 'flex min-w-0 max-w-full items-center';
   const labelClass = cn('flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5', isPanel ? 'flex-1' : 'max-w-xs');
 
@@ -140,12 +147,13 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
       {running.map((message) => {
         const { kind, name, progress } = describeTask(message, t);
         const taskId = readBackgroundTaskId(message);
+        const agentRow = findAgentRow(taskId, message.toolId);
         const title = [kind, name, progress].filter(Boolean).join(' · ');
         return (
           <span key={message.toolId} className={itemClass}>
             <button
               type="button"
-              onClick={() => (message.isSubagentContainer && openSubagent ? openSubagent(message.toolId) : onReveal(message))}
+              onClick={() => (agentRow?.toolId && openSubagent ? openSubagent(agentRow.toolId) : onReveal(message))}
               title={title}
               className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
             >
@@ -175,6 +183,7 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
             ? t('workflow.backgroundCommand', 'Command')
             : t('workflow.backgroundAgent', 'Agent');
         const name = task.workflowName ?? task.description;
+        const agentRow = findAgentRow(task.taskId, task.toolUseId);
         const label = (
           <>
             <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400" />
@@ -184,7 +193,16 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
         );
         return (
           <span key={task.taskId} className={itemClass}>
-            {task.nested ? (
+            {agentRow?.toolId && openSubagent ? (
+              <button
+                type="button"
+                onClick={() => openSubagent(agentRow.toolId!)}
+                title={[kind, name].filter(Boolean).join(' · ')}
+                className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
+              >
+                {label}
+              </button>
+            ) : task.nested ? (
               // Launched by one of the session's agents: its row is in that
               // agent's transcript, so no page of this one will ever hold it.
               <span

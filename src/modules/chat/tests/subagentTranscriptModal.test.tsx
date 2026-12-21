@@ -74,6 +74,32 @@ describe('the subagent transcript', () => {
     expect(onReveal).not.toHaveBeenCalled();
   });
 
+  it('opens the agent, not the SendMessage row, for an agent a SendMessage resumed', () => {
+    const open = vi.fn();
+    const onReveal = vi.fn();
+    const agent = agentRow({
+      subagent: { id: 'a1', type: 'Explore', description: 'Survey the repo', status: 'completed' },
+      toolResult: { content: 'Async agent launched', toolUseResult: { isAsync: true, agentId: 'agent-7' } },
+    });
+    const resume: ChatMessage = {
+      type: 'assistant',
+      content: '',
+      timestamp: '2026-12-21T10:05:00.000Z',
+      isToolUse: true,
+      toolName: 'SendMessage',
+      toolId: 'toolu_send_1',
+      taskStatus: { status: 'running', taskId: 'agent-7', description: 'Running git status' },
+    };
+    render(
+      <SubagentViewerContext.Provider value={open}>
+        <BackgroundTasksStrip layout="panel" sessionId={null} sendMessage={() => {}} onReveal={onReveal} onLoadAll={() => {}} messages={[agent, resume]} />
+      </SubagentViewerContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Running git status/ }));
+    expect(open).toHaveBeenCalledWith('toolu_agent_1');
+    expect(onReveal).not.toHaveBeenCalled();
+  });
+
   it('draws the run in the modal with the chat row components', () => {
     render(
       <UiPreferencesProvider>
