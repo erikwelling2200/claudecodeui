@@ -1,5 +1,6 @@
 import express from 'express';
 
+import { CLAUDE_LOGIN_ACCOUNT_ID } from './claude-accounts.service.js';
 import type { createClaudeAccountsService } from './claude-accounts.service.js';
 import type { createClaudeBillingService } from './claude-billing.service.js';
 import type { createClaudeCreditService } from './claude-credit.service.js';
@@ -22,6 +23,12 @@ export function createUsageRouter(
   const router = express.Router();
 
   const accountsResponse = () => ({ accounts: accounts.list(), billing: billing.getStatus() });
+
+  // The CLI login's own reading replaces the usage token's, which may belong to another account.
+  const withLoginReading = <T extends { limits: unknown[]; fetchedAt: number }>(usage: T): T => {
+    const login = accounts.list().find((account) => account.id === CLAUDE_LOGIN_ACCOUNT_ID);
+    return login?.limits.length ? { ...usage, limits: login.limits, fetchedAt: login.usageFetchedAt } : usage;
+  };
 
   router.get('/claude-accounts', (_request, response) => {
     response.json(accountsResponse());
@@ -65,13 +72,13 @@ export function createUsageRouter(
   });
 
   router.get('/', async (_request, response) => {
-    response.json({ ...usageService.getUsage(), billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
+    response.json({ ...withLoginReading(usageService.getUsage()), billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
   });
 
   router.post('/refresh', async (_request, response) => {
     try {
       const [usage] = await Promise.all([usageService.refreshUsage(), accounts.refreshAllUsage()]);
-      response.json({ ...usage, billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
+      response.json({ ...withLoginReading(usage), billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
     } catch (error) {
       response.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
@@ -86,7 +93,7 @@ export function createUsageRouter(
     const code = typeof request.body?.code === 'string' ? request.body.code : '';
     try {
       await usageLogin.complete(code);
-      response.json({ ...(await usageService.refreshUsage()), billing: billing.getStatus(), credit: await credit.getStatus() });
+      response.json({ ...withLoginReading(await usageService.refreshUsage()), billing: billing.getStatus(), credit: await credit.getStatus() });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : String(error) });
     }
