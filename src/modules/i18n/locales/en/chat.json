@@ -534,6 +534,7 @@
     "line": "Line",
     "arrow": "Arrow",
     "rectangle": "Rectangle",
+    "blur": "Blur",
     "text": "Text",
     "undo": "Undo (Ctrl+Z)",
     "clear": "Clear drawing",
