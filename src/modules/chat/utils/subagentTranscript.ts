@@ -1,5 +1,5 @@
 import type { BackgroundTaskStatus, ChatMessage } from '@/shared/types';
-import { resolveBackgroundTaskStatus } from '@/modules/chat/utils/backgroundTasks';
+import { readBackgroundTaskId, readBackgroundTaskStatus, resolveBackgroundTaskStatus } from '@/modules/chat/utils/backgroundTasks';
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
 
 /** The row of a tool call that spawned an agent. */
@@ -57,6 +57,46 @@ export function isAsyncAgentLaunch(row: Pick<ChatMessage, 'toolResult'>): boolea
 export function readSubagentStatus(row: Pick<ChatMessage, 'toolResult' | 'subagent' | 'taskStatus'>): BackgroundTaskStatus {
   return resolveBackgroundTaskStatus(row.subagent?.status, row.taskStatus?.status)
     ?? (row.toolResult && !isAsyncAgentLaunch(row) ? 'completed' : 'running');
+}
+
+/**
+ * Names an agent to show: by the call that launched it, or by the agent's own
+ * id, which every SendMessage that resumed it carries too.
+ */
+export type SubagentTarget = { toolId?: string; taskId?: string };
+
+/** The row of the call that launched the agent a target names, or null while no loaded row is it. */
+export function findSubagentRow(messages: ChatMessage[], target: SubagentTarget): ChatMessage | null {
+  const agentRows = messages.filter((message) => message.isSubagentContainer && message.toolId);
+  return agentRows.find((message) => target.toolId && message.toolId === target.toolId)
+    ?? agentRows.find((message) => target.taskId && readBackgroundTaskId(message) === target.taskId)
+    ?? null;
+}
+
+/**
+ * The status of the agent's latest run. A resumed agent runs on the newest
+ * SendMessage call addressed to it, so its launch row only knows how the first
+ * run ended. A task the session reports as running settles it.
+ */
+export function readLatestSubagentStatus(agentRow: ChatMessage, messages: ChatMessage[], runningTaskIds: ReadonlySet<string>): BackgroundTaskStatus {
+  const taskId = readBackgroundTaskId(agentRow);
+  if (!taskId) {
+    return readSubagentStatus(agentRow);
+  }
+  if (runningTaskIds.has(taskId)) {
+    return 'running';
+  }
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message === agentRow) {
+      break;
+    }
+    const status = message.isToolUse && readBackgroundTaskId(message) === taskId ? readBackgroundTaskStatus(message) : undefined;
+    if (status) {
+      return status;
+    }
+  }
+  return readSubagentStatus(agentRow);
 }
 
 /**

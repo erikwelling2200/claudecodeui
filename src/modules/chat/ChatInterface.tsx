@@ -44,6 +44,7 @@ import ChatFindBar from '@/modules/chat/transcript/ChatFindBar';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
 import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
 import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
+import { findSubagentRow, readLatestSubagentStatus, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
 
 type ChatInterfaceProps = {
   isActive: boolean;
@@ -510,11 +511,13 @@ function ChatInterface({
   // overlapping the last message.
   const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt });
 
-  // The tool id of the agent call whose transcript modal is open. The row is looked up on every render so a running agent's steps stream into the modal.
-  const [openSubagentToolId, setOpenSubagentToolId] = useState<string | null>(null);
-  const closeSubagent = useCallback(() => setOpenSubagentToolId(null), []);
-  const openSubagentRow = openSubagentToolId
-    ? chatMessages.find((message) => message.isSubagentContainer && message.toolId === openSubagentToolId) ?? null
+  // The agent whose transcript modal is open. Its row is looked up on every render so a running agent's steps stream into the modal.
+  const [openSubagentTarget, setOpenSubagentTarget] = useState<SubagentTarget | null>(null);
+  const closeSubagent = useCallback(() => setOpenSubagentTarget(null), []);
+  const runningTaskIds = useMemo(() => new Set((sessionActivity?.tasks ?? []).map((task) => task.taskId)), [sessionActivity?.tasks]);
+  const openSubagentRow = openSubagentTarget ? findSubagentRow(chatMessages, openSubagentTarget) : null;
+  const subagentView = openSubagentRow
+    ? { row: openSubagentRow, status: readLatestSubagentStatus(openSubagentRow, chatMessages, runningTaskIds) }
     : null;
 
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
@@ -555,7 +558,7 @@ function ChatInterface({
 
   return (
     <PermissionContext.Provider value={permissionContextValue}>
-    <SubagentViewerContext.Provider value={setOpenSubagentToolId}>
+    <SubagentViewerContext.Provider value={setOpenSubagentTarget}>
       <div ref={chatRootRef} className="flex h-full min-h-0 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
         {chatFind.isOpen && (
@@ -787,7 +790,7 @@ function ChatInterface({
       <MarkdownWorkspaceContext.Provider value={markdownWorkspaceValue}>
         <ExpandThinkingContext.Provider value={expandThinking}>
           <SubagentTranscriptModal
-            row={openSubagentRow}
+            view={subagentView}
             onClose={closeSubagent}
             createDiff={createDiff}
             onFileOpen={onFileOpen}

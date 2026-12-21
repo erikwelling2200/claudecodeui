@@ -7,7 +7,7 @@ import { SubagentPanel } from '@/modules/chat/tools/SubagentPanel';
 import { BackgroundTasksStrip } from '@/modules/chat/transcript/BackgroundTasksStrip';
 import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
 import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
-import { buildSubagentTranscript } from '@/modules/chat/utils/subagentTranscript';
+import { buildSubagentTranscript, findSubagentRow, readLatestSubagentStatus } from '@/modules/chat/utils/subagentTranscript';
 import { createCachedDiffCalculator } from '@/modules/chat/utils/messageTransforms';
 import { UiPreferencesProvider } from '@/shared/context/UiPreferencesContext';
 import type { ChatMessage, Project } from '@/shared/types';
@@ -58,7 +58,7 @@ describe('the subagent transcript', () => {
       </SubagentViewerContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /Survey the repo/ }));
-    expect(open).toHaveBeenCalledWith('toolu_agent_1');
+    expect(open).toHaveBeenCalledWith({ toolId: 'toolu_agent_1' });
   });
 
   it('opens from the agent entry in the background-task list', () => {
@@ -70,7 +70,7 @@ describe('the subagent transcript', () => {
       </SubagentViewerContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /Survey the repo/ }));
-    expect(open).toHaveBeenCalledWith('toolu_agent_1');
+    expect(open).toHaveBeenCalledWith({ toolId: 'toolu_agent_1' });
     expect(onReveal).not.toHaveBeenCalled();
   });
 
@@ -96,15 +96,35 @@ describe('the subagent transcript', () => {
       </SubagentViewerContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /Running git status/ }));
-    expect(open).toHaveBeenCalledWith('toolu_agent_1');
+    expect(open).toHaveBeenCalledWith({ toolId: 'toolu_agent_1' });
     expect(onReveal).not.toHaveBeenCalled();
+  });
+
+  it('finds the agent by its own id when the entry names the SendMessage call that resumed it', () => {
+    const agent = agentRow({ toolResult: { content: 'Async agent launched', toolUseResult: { isAsync: true, agentId: 'agent-7' } } });
+    expect(findSubagentRow([agent], { toolId: 'toolu_send_9', taskId: 'agent-7' })).toBe(agent);
+    expect(findSubagentRow([agent], { toolId: 'toolu_send_9' })).toBeNull();
+  });
+
+  it('reports the latest run of a resumed agent, not how its first run ended', () => {
+    const agent = agentRow({
+      subagent: { id: 'a1', type: 'general-purpose', status: 'failed' },
+      toolResult: { content: 'Async agent launched', toolUseResult: { isAsync: true, agentId: 'agent-7' } },
+    });
+    const resume: ChatMessage = {
+      type: 'assistant', content: '', timestamp: '2026-12-21T11:45:00.000Z', isToolUse: true,
+      toolName: 'SendMessage', toolId: 'toolu_send_1', taskStatus: { status: 'completed', taskId: 'agent-7' },
+    };
+    expect(readLatestSubagentStatus(agent, [agent], new Set())).toBe('failed');
+    expect(readLatestSubagentStatus(agent, [agent, resume], new Set())).toBe('completed');
+    expect(readLatestSubagentStatus(agent, [agent, resume], new Set(['agent-7']))).toBe('running');
   });
 
   it('draws the run in the modal with the chat row components', () => {
     render(
       <UiPreferencesProvider>
       <SubagentTranscriptModal
-        row={agentRow()}
+        view={{ row: agentRow(), status: 'running' }}
         onClose={() => {}}
         createDiff={createDiff}
         showThinking

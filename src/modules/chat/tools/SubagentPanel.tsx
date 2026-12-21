@@ -94,7 +94,7 @@ export const SubagentPanel = memo(({
   const label = subagent?.type ?? parsedInput.subagentType;
   const nickname = subagent?.name && subagent.name !== subagent.type ? subagent.name : '';
   const description = subagent?.description ?? parsedInput.description;
-  const open = !isExporting && openSubagent && toolId ? () => openSubagent(toolId) : null;
+  const open = !isExporting && openSubagent && toolId ? () => openSubagent({ toolId }) : null;
 
   const header = (
     <>

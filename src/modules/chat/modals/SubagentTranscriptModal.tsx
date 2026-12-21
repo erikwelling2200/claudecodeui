@@ -1,11 +1,11 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { Bot, X } from 'lucide-react';
 
-import type { ChatMessage, DiffLine, LLMProvider, Project } from '@/shared/types';
+import type { BackgroundTaskStatus, ChatMessage, DiffLine, LLMProvider, Project } from '@/shared/types';
 import { Dialog, DialogContent, DialogTitle } from '@/shared/ui';
 import { groupConsecutiveTools, isToolGroupItem } from '@/modules/chat/utils/toolGrouping';
 import { getIntrinsicMessageKey } from '@/modules/chat/utils/messageKeys';
-import { buildSubagentTranscript, readSubagentInput, readSubagentStatus } from '@/modules/chat/utils/subagentTranscript';
+import { buildSubagentTranscript, readSubagentInput } from '@/modules/chat/utils/subagentTranscript';
 import { useLazyRowObserver } from '@/modules/chat/hooks/useLazyRowObserver';
 import { TranscriptSessionContext } from '@/modules/chat/context/TranscriptSessionContext';
 import { SubagentStatusLabel } from '@/modules/chat/tools/SubagentPanel';
@@ -14,8 +14,11 @@ import MessageComponent from '@/modules/chat/transcript/MessageComponent';
 import ToolGroupContainer from '@/modules/chat/transcript/ToolGroupContainer';
 
 type SubagentTranscriptModalProps = {
-  /** The tool call that spawned the agent, read fresh from the chat on every render so a running agent's steps stream in. */
-  row: ChatMessage | null;
+  /**
+   * The tool call that spawned the agent, read fresh from the chat on every render so a running agent's steps stream in,
+   * and the status of the agent's latest run, which for a resumed agent is not on that row. Null closes the modal.
+   */
+  view: { row: ChatMessage; status: BackgroundTaskStatus } | null;
   onClose: () => void;
   createDiff: (oldStr: string, newStr: string) => DiffLine[];
   onFileOpen?: (filePath: string, diffInfo?: unknown) => void;
@@ -39,17 +42,19 @@ const getRowKey = (message: ChatMessage): string => getIntrinsicMessageKey(messa
  * Rendered by ChatInterface: one agent's run as a chat transcript, drawn by the
  * same row components as the chat itself, in a modal.
  */
-function SubagentTranscriptModal({ row, onClose, ...rest }: SubagentTranscriptModalProps) {
+function SubagentTranscriptModal({ view, onClose, ...rest }: SubagentTranscriptModalProps) {
   return (
-    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={view !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[min(92dvh,56rem)] w-[calc(100vw-1rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border-border/80 bg-background p-0 shadow-2xl sm:w-[min(94vw,64rem)]">
-        {row && <SubagentTranscript row={row} onClose={onClose} {...rest} />}
+        {view && <SubagentTranscript row={view.row} status={view.status} onClose={onClose} {...rest} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function SubagentTranscript({ row, onClose, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider }: SubagentTranscriptModalProps & { row: ChatMessage }) {
+type SubagentTranscriptProps = Omit<SubagentTranscriptModalProps, 'view'> & { row: ChatMessage; status: BackgroundTaskStatus };
+
+function SubagentTranscript({ row, status, onClose, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider }: SubagentTranscriptProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lazyRows = useLazyRowObserver(scrollRef);
   const input = useMemo(() => readSubagentInput(row.toolInput), [row.toolInput]);
@@ -60,7 +65,6 @@ function SubagentTranscript({ row, onClose, createDiff, onFileOpen, showRawParam
   const items = useMemo(() => groupConsecutiveTools(rows, Boolean(showThinking)), [rows, showThinking]);
 
   const subagent = row.subagent;
-  const status = readSubagentStatus(row);
   const activity = row.subagentActivity ?? [];
   const toolCount = activity.filter((entry) => entry.kind === 'tool').length;
   const untransmittedCount = Math.max(0, (subagent?.activityCount ?? activity.length) - activity.length);
