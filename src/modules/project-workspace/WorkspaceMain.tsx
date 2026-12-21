@@ -90,6 +90,8 @@ function WorkspaceMain({
   const jumpToPrompt = useCallback((timestamp: string) => setPromptJumpRequest({ timestamp }), []);
   const sessionId = selectedSession?.id ?? null;
   const pinnedMessages = usePinnedMessages(sessionId);
+  // The side panel's element the chat portals its running background tasks into.
+  const [backgroundTasksSlot, setBackgroundTasksSlot] = useState<HTMLDivElement | null>(null);
   // The files tab, the editor and file links follow the worktrees this chat works in.
   const { subscribe } = useWebSocket();
   const { revision: worktreeRevision } = useSessionWorktrees(sessionId, subscribe);
@@ -245,12 +247,13 @@ function WorkspaceMain({
                   onShowAllTasks={tasksEnabled ? showAllTasks : null}
                   onPromptBookendsChange={setPromptBookends}
                   promptJumpRequest={promptJumpRequest}
+                  backgroundTasksSlot={isSidePanelOpen ? backgroundTasksSlot : null}
                 />
               </WorkspaceErrorBoundary>
               <ChatSidePanelHandle isOpen={isSidePanelOpen} isMobile={isMobile} onToggle={toggleSidePanel} />
             </div>
             {isSidePanelOpen && (
-              <WorktreeClaimsSidebar sessionId={sessionId} overlay={isMobile}>
+              <WorktreeClaimsSidebar sessionId={sessionId} overlay={isMobile} footer={<div ref={setBackgroundTasksSlot} className="empty:hidden" />}>
                 {(promptBookends.first || promptBookends.last || pinnedMessages.length > 0) && (
                   <SessionPromptsSection bookends={promptBookends} pinned={pinnedMessages} onJump={jumpToPrompt} onUnpin={unpinMessage} />
                 )}

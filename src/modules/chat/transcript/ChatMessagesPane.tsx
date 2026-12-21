@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 
 import type { BackgroundTaskSummary,
@@ -71,6 +72,8 @@ type ChatMessagesPaneProps = {
   visibleMessages: ChatMessage[];
   loadEarlierMessages: () => void;
   revealMessage: (message: ChatMessage) => void;
+  /** The side panel's slot the background-tasks list renders into; null draws it above the transcript instead. */
+  backgroundTasksSlot?: HTMLElement | null;
   /** The session's running background tasks from the activity map, for the strip to list ones whose rows are not loaded. */
   backgroundTasks?: BackgroundTaskSummary[];
   /** The chat websocket's send, which the background-tasks strip stops a task over. */
@@ -142,6 +145,7 @@ function ChatMessagesPane({
   visibleMessages,
   loadEarlierMessages,
   revealMessage,
+  backgroundTasksSlot = null,
   backgroundTasks,
   sendMessage,
   loadAllMessages,
@@ -210,6 +214,18 @@ function ChatMessagesPane({
 
   const handleSkillReferenceClick = useSkillReferenceClick(provider, selectedProject);
 
+  const renderBackgroundTasks = (layout: 'strip' | 'panel') => (
+    <BackgroundTasksStrip
+      layout={layout}
+      messages={chatMessages}
+      tasks={backgroundTasks}
+      sessionId={selectedSession?.id || currentSessionId}
+      sendMessage={sendMessage}
+      onReveal={revealMessage}
+      onLoadAll={loadAllMessages}
+    />
+  );
+
   return (
     <div
       ref={scrollContainerRef}
@@ -224,14 +240,7 @@ function ChatMessagesPane({
         <div className="pointer-events-none sticky right-4 top-3 z-10 mb-2 flex items-start justify-between gap-2 sm:px-4">
           {/* Running background work stays in view while the transcript scrolls under it. */}
           <div className="pointer-events-auto min-w-0 pl-4 sm:pl-0">
-            <BackgroundTasksStrip
-              messages={chatMessages}
-              tasks={backgroundTasks}
-              sessionId={selectedSession?.id || currentSessionId}
-              sendMessage={sendMessage}
-              onReveal={revealMessage}
-              onLoadAll={loadAllMessages}
-            />
+            {!backgroundTasksSlot && renderBackgroundTasks('strip')}
           </div>
           <div className="pointer-events-auto">
             <ChatExportMenu
@@ -245,6 +254,7 @@ function ChatMessagesPane({
           </div>
         </div>
       )}
+      {backgroundTasksSlot && createPortal(renderBackgroundTasks('panel'), backgroundTasksSlot)}
       <div data-transcript-content className="mx-auto w-full chat-content-width space-y-3 px-4 sm:space-y-4">
       {(isLoadingSessionMessages || isProcessing) && chatMessages.length === 0 ? (
         <div className="mt-8 text-center text-gray-500 dark:text-gray-400">
