@@ -58,15 +58,15 @@ const readToolInput = (input: unknown): Record<string, unknown> | null => {
 };
 
 /**
- * The absolute file paths the chat's tools read or wrote, newest first, so a match prefers the latest use.
- * Exported for tests.
+ * The absolute file paths the chat's tools read or wrote, its subagents' included, newest first, so a match prefers
+ * the latest use. Exported for tests.
  */
 export const collectToolFilePaths = (messages: ChatMessage[]): FlatFile[] => {
   const seen = new Set<string>();
   const files: FlatFile[] = [];
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const input = readToolInput(messages[index].toolInput);
-    if (!input) continue;
+  const addPathsOf = (toolInput: unknown) => {
+    const input = readToolInput(toolInput);
+    if (!input) return;
     for (const key of TOOL_PATH_KEYS) {
       const value = input[key];
       if (typeof value !== 'string') continue;
@@ -75,6 +75,13 @@ export const collectToolFilePaths = (messages: ChatMessage[]): FlatFile[] => {
       seen.add(filePath);
       files.push({ name: filePath.split('/').pop() || filePath, path: filePath });
     }
+  };
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    // A delegating chat often never opens a file itself; only the subagents it starts do.
+    const activity = message.subagentActivity ?? [];
+    for (let step = activity.length - 1; step >= 0; step -= 1) addPathsOf(activity[step].toolInput);
+    addPathsOf(message.toolInput);
   }
   return files;
 };

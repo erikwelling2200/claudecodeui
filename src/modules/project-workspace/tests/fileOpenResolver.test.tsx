@@ -142,6 +142,25 @@ test('collectToolFilePaths keeps absolute paths only, newest first, once each', 
   assert.deepEqual(paths, [OUTSIDE, 'C:/Users/me/Downloads/old/supermarket-design.md']);
 });
 
+test('a file only a subagent opened is found through the subagent tool calls', async () => {
+  const { resolve, onFileOpen } = setupWithTranscript([
+    {
+      type: 'assistant',
+      timestamp: 1,
+      isToolUse: true,
+      toolName: 'Agent',
+      toolInput: { prompt: 'Build step 3' },
+      subagentActivity: [
+        { kind: 'text', content: 'Reading the plan.' },
+        { kind: 'tool', toolName: 'Read', toolInput: { file_path: OUTSIDE } },
+      ],
+    },
+  ] as ChatMessage[]);
+  resolve('supermarket-design.md');
+  await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
+  assert.equal(onFileOpen.mock.calls[0][0], OUTSIDE);
+});
+
 test('surrounding whitespace never reaches the API as part of the path', async () => {
   const { resolve, onFileOpen } = setup();
   resolve('  /home/odoo/.claude/CLAUDE.md ');
