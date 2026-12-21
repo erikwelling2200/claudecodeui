@@ -65,7 +65,9 @@ function sendContextlessPing(prompt: string): Promise<string> {
   delete env.ANTHROPIC_API_KEY;
   const [first] = claudeAccounts.order();
   const token = first ? claudeAccounts.token(first) : null;
+  const scopes = first ? claudeAccounts.scopes(first) : null;
   if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+  if (token && scopes) env.CLAUDE_CODE_OAUTH_SCOPES = scopes;
   const args = ['-p', prompt, '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--setting-sources', '',
     '--system-prompt', 'Reply briefly.', '--no-session-persistence'];
   return new Promise((resolve, reject) => {

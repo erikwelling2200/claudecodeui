@@ -10,6 +10,8 @@ type ClaudeAccountSource = {
   order(): string[];
   /** The OAuth token a run on this account is launched with; null for this PC's login, and for an account that cannot be used now. */
   token(id: string): string | null;
+  /** The scopes that token was granted, which the CLI cannot tell from the token itself; null for this PC's login. */
+  scopes(id: string): string | null;
   label(id: string): string;
   /** The account's own limit bars. */
   limits(id: string): UsageLimitReading[];
@@ -31,7 +33,7 @@ type ClaudeBillingDependencies = {
 type ApiKeyVariable = 'ANTHROPIC_API_KEY' | 'ANTHROPIC_AUTH_TOKEN';
 
 /** The subscription a run is billed to. `token` is null for the CLI's own login. */
-export type ClaudeBillingAccount = { id: string; label: string; token: string | null };
+export type ClaudeBillingAccount = { id: string; label: string; token: string | null; scopes?: string | null };
 
 /**
  * Which credential a run is launched with.
@@ -100,7 +102,7 @@ function readJson(file: string): any {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
 }
 
-const LOGIN_ONLY: ClaudeAccountSource = { order: () => [LOGIN_ACCOUNT_ID], token: () => null, label: () => 'Claude login', limits: () => [] };
+const LOGIN_ONLY: ClaudeAccountSource = { order: () => [LOGIN_ACCOUNT_ID], token: () => null, scopes: () => null, label: () => 'Claude login', limits: () => [] };
 
 /**
  * Decides per run which credential Claude is billed to. The subscriptions go first, in the user's order: a run
@@ -252,7 +254,8 @@ export function createClaudeBillingService(dependencies: ClaudeBillingDependenci
   }
 
   function toAccount(id: string): ClaudeBillingAccount {
-    return { id, label: accounts.label(id), token: id === LOGIN_ACCOUNT_ID ? null : accounts.token(id) };
+    if (id === LOGIN_ACCOUNT_ID) return { id, label: accounts.label(id), token: null, scopes: null };
+    return { id, label: accounts.label(id), token: accounts.token(id), scopes: accounts.scopes(id) };
   }
 
   function resolve(): ClaudeBilling {
@@ -379,13 +382,17 @@ export function claudeBillingAccountId(billing: ClaudeBilling): string | null {
 /**
  * The CLI's environment for a run billed as `billing` says. Claude Code prefers an API-key variable over the
  * subscription login whenever one is set, so a subscription run must not see any; an extra subscription is
- * passed as `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI prefers over its own login.
+ * passed as `CLAUDE_CODE_OAUTH_TOKEN`, which the CLI prefers over its own login. The CLI takes such a token for
+ * inference only, and skips the account's claude.ai connectors, unless `CLAUDE_CODE_OAUTH_SCOPES` names its scopes.
  */
 export function applyClaudeBillingEnv(env: NodeJS.ProcessEnv, billing: ClaudeBilling): NodeJS.ProcessEnv {
   if (billing.mode === 'none') return env;
   const result = { ...env };
   for (const variable of API_KEY_VARIABLES) delete result[variable];
   if (billing.mode === 'api_key') result[billing.variable] = billing.key;
-  if (billing.mode === 'subscription' && billing.account.token) result.CLAUDE_CODE_OAUTH_TOKEN = billing.account.token;
+  if (billing.mode === 'subscription' && billing.account.token) {
+    result.CLAUDE_CODE_OAUTH_TOKEN = billing.account.token;
+    if (billing.account.scopes) result.CLAUDE_CODE_OAUTH_SCOPES = billing.account.scopes;
+  }
   return result;
 }

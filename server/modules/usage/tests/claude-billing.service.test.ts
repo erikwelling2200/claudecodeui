@@ -42,6 +42,7 @@ function createBilling(options: Options = {}) {
     accounts: {
       order: () => options.order ?? ['login', ...(options.extra ?? []).map((account) => account.id)],
       token: (id) => options.extra?.find((account) => account.id === id)?.token ?? null,
+      scopes: (id) => (id === 'login' ? null : 'user:inference user:mcp_servers'),
       label: (id) => id,
       limits: (id) => (id === 'login' ? options.limits : options.extra?.find((account) => account.id === id)?.limits) ?? [],
     },
@@ -187,6 +188,11 @@ test('the env for a subscription run carries no key; for a key run only the chos
   const env = { PATH: 'x', ANTHROPIC_API_KEY: 'env-key', ANTHROPIC_AUTH_TOKEN: 'env-token' };
   assert.deepEqual(applyClaudeBillingEnv(env, { mode: 'subscription', account: { id: 'login', label: 'me', token: null } }), { PATH: 'x' });
   assert.deepEqual(applyClaudeBillingEnv(env, { mode: 'subscription', account: { id: 'b', label: 'b', token: 'oauth-b' } }), { PATH: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-b' });
+  // Without the scopes the CLI takes the token for inference only and loads none of the account's claude.ai connectors.
+  assert.deepEqual(
+    applyClaudeBillingEnv(env, { mode: 'subscription', account: { id: 'b', label: 'b', token: 'oauth-b', scopes: 'user:inference user:mcp_servers' } }),
+    { PATH: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'oauth-b', CLAUDE_CODE_OAUTH_SCOPES: 'user:inference user:mcp_servers' },
+  );
   assert.deepEqual(applyClaudeBillingEnv(env, { mode: 'api_key', variable: 'ANTHROPIC_API_KEY', key: 'sk-stored', limit: null }), { PATH: 'x', ANTHROPIC_API_KEY: 'sk-stored' });
   assert.equal(applyClaudeBillingEnv(env, { mode: 'none' }), env);
 });
@@ -208,12 +214,12 @@ test('spend is totalled for today and since the credit cycle began', () => {
 test('a run takes the first subscription in the order with room, and the key only once every one is full and armed', () => {
   const full = [{ kind: 'session', percent: 100, resetsAt: NOW + HOUR }];
   const { billing } = createBilling({ storedKey: 'sk-stored', limits: full, extra: [{ id: 'b', token: 'oauth-b' }, { id: 'c', token: 'oauth-c' }] });
-  assert.deepEqual(billing.resolve(), { mode: 'subscription', account: { id: 'b', label: 'b', token: 'oauth-b' } });
+  assert.deepEqual(billing.resolve(), { mode: 'subscription', account: { id: 'b', label: 'b', token: 'oauth-b', scopes: 'user:inference user:mcp_servers' } });
   billing.noteLimitHit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: (NOW + 2 * HOUR) / 1000 }, 'chat', 'b');
   assert.equal((billing.resolve() as { account: { id: string } }).account.id, 'c');
   billing.noteRateLimit({ status: 'rejected', rateLimitType: 'five_hour', resetsAt: (NOW + 3 * HOUR) / 1000 }, 'c');
   assert.equal(billing.getStatus().canSwitch, true);
-  assert.deepEqual(billing.resolve(), { mode: 'subscription', account: { id: 'login', label: 'login', token: null } });
+  assert.deepEqual(billing.resolve(), { mode: 'subscription', account: { id: 'login', label: 'login', token: null, scopes: null } });
   billing.setArmed(true);
   assert.deepEqual(billing.resolve(), { mode: 'api_key', variable: 'ANTHROPIC_API_KEY', key: 'sk-stored', limit: { kind: 'session', resetsAt: NOW + HOUR } });
 });
