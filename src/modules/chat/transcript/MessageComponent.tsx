@@ -308,6 +308,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                  result — so it never goes through the tool input/result pair. */
               <div id={`tool-result-${message.toolId}`} className="scroll-mt-4">
                 <SubagentPanel
+                  toolId={message.toolId}
                   toolInput={message.toolInput}
                   toolResult={message.toolResult}
                   subagent={message.subagent}

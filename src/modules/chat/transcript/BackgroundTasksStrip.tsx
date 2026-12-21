@@ -14,8 +14,12 @@ import {
 } from '@/modules/chat/utils/backgroundTasks';
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
 import { parseWorkflowMeta } from '@/modules/chat/utils/workflowScriptMeta';
+import { useOpenSubagent } from '@/modules/chat/context/SubagentViewerContext';
+import { cn } from '@/shared/utils';
 
 type BackgroundTasksStripProps = {
+  /** `strip`: a wrapping row of chips above the transcript. `panel`: a titled list in the side panel beside the chat. */
+  layout: 'strip' | 'panel';
   /** Every loaded row of the session, not the visible window: a task launched pages ago is still running. */
   messages: ChatMessage[];
   /**
@@ -98,13 +102,16 @@ function describeTask(message: ChatMessage, t: TFunction) {
 }
 
 /**
- * Rendered by chat's ChatMessagesPane above the transcript: one chip per
- * background task — workflow, agent or command — that is still running, each
- * scrolling to its card when clicked and stoppable from its ✕. Renders
- * nothing while nothing runs, which is most of the time.
+ * Rendered by chat's ChatMessagesPane, in the side panel beside the chat or,
+ * while that is closed, above the transcript: one entry per background task —
+ * workflow, agent or command — that is still running, stoppable from its ✕.
+ * An agent opens its transcript when clicked; anything else scrolls to its
+ * card. Renders nothing while nothing runs, which is most of the time.
  */
-export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMessage, onReveal, onLoadAll }: BackgroundTasksStripProps) => {
+export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, sendMessage, onReveal, onLoadAll }: BackgroundTasksStripProps) => {
   const { t } = useTranslation();
+  const openSubagent = useOpenSubagent();
+  const isPanel = layout === 'panel';
   const running = listRunningBackgroundLaunches(messages);
   // A loaded row that has a word on its task — settled or not — is the word;
   // a task whose row is not loaded, or is loaded without one (a backgrounded
@@ -119,23 +126,28 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
     return null;
   }
 
-  return (
+  const itemClass = isPanel ? 'flex min-w-0 w-full items-center' : 'flex min-w-0 max-w-full items-center';
+  const labelClass = cn('flex min-w-0 items-center gap-1.5 rounded px-1.5 py-0.5', isPanel ? 'flex-1' : 'max-w-xs');
+
+  const list = (
     <div
       role="status"
       aria-label={t('workflow.backgroundTasks', 'Background tasks')}
-      className="flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border/60 bg-background/95 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
+      className={isPanel
+        ? 'flex flex-col gap-0.5 text-xs text-muted-foreground'
+        : 'flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border/60 bg-background/95 px-2 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur'}
     >
       {running.map((message) => {
         const { kind, name, progress } = describeTask(message, t);
         const taskId = readBackgroundTaskId(message);
         const title = [kind, name, progress].filter(Boolean).join(' · ');
         return (
-          <span key={message.toolId} className="flex min-w-0 max-w-full items-center">
+          <span key={message.toolId} className={itemClass}>
             <button
               type="button"
-              onClick={() => onReveal(message)}
+              onClick={() => (message.isSubagentContainer && openSubagent ? openSubagent(message.toolId) : onReveal(message))}
               title={title}
-              className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+              className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
             >
               <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400" />
               <span className="flex-shrink-0 font-medium text-foreground">{kind}</span>
@@ -171,13 +183,13 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
           </>
         );
         return (
-          <span key={task.taskId} className="flex min-w-0 max-w-full items-center">
+          <span key={task.taskId} className={itemClass}>
             {task.nested ? (
               // Launched by one of the session's agents: its row is in that
               // agent's transcript, so no page of this one will ever hold it.
               <span
                 title={`${[kind, name].filter(Boolean).join(' · ')} · ${t('workflow.taskOfAgent', 'Launched by one of this session\'s agents')}`}
-                className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5"
+                className={labelClass}
               >
                 {label}
               </span>
@@ -186,7 +198,7 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
                 type="button"
                 onClick={onLoadAll}
                 title={`${[kind, name].filter(Boolean).join(' · ')} · ${t('workflow.taskRowNotLoaded', 'Launched earlier in this conversation; click to load it')}`}
-                className="flex min-w-0 max-w-xs items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
+                className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
               >
                 {label}
               </button>
@@ -206,6 +218,18 @@ export const BackgroundTasksStrip = memo(({ messages, tasks, sessionId, sendMess
         );
       })}
     </div>
+  );
+
+  if (!isPanel) {
+    return list;
+  }
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {t('workflow.backgroundTasks', 'Background tasks')}
+      </h2>
+      {list}
+    </section>
   );
 });
 BackgroundTasksStrip.displayName = 'BackgroundTasksStrip';

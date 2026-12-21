@@ -18,6 +18,8 @@ type WorktreeClaimsSidebarProps = {
   sessionId: string | null;
   /** Rendered above the task list. */
   children?: ReactNode;
+  /** Rendered below the worktrees and branches. */
+  footer?: ReactNode;
   /** Floats over the screen's right edge instead of taking a column of the layout, for screens too narrow to share. */
   overlay?: boolean;
 };
@@ -28,10 +30,11 @@ const REFRESH_INTERVAL_MS = 15000;
 /**
  * Rendered by the project-workspace module beside the chat: what that module
  * passes in as children, the task list this chat is keeping, the worktrees
- * it holds with a release button each, and per repository the branch it last
- * edited or committed on, which stays after its locks are released.
+ * it holds with a release button each, per repository the branch it last
+ * edited or committed on, which stays after its locks are released, and what
+ * that module passes in as footer.
  */
-export function WorktreeClaimsSidebar({ sessionId, children, overlay = false }: WorktreeClaimsSidebarProps) {
+export function WorktreeClaimsSidebar({ sessionId, children, footer, overlay = false }: WorktreeClaimsSidebarProps) {
   const { t } = useTranslation();
   const tasks = useSessionTasks(sessionId);
   // The chat's live claims, refreshed on an interval.
@@ -137,6 +140,7 @@ export function WorktreeClaimsSidebar({ sessionId, children, overlay = false }: 
           </ul>
         </>
       )}
+      {footer}
     </aside>
   );
 }

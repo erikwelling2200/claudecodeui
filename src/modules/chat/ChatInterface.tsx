@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDownIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 
@@ -42,6 +42,8 @@ import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
 import ChatComposer from '@/modules/chat/composer/ChatComposer';
 import ChatFindBar from '@/modules/chat/transcript/ChatFindBar';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
+import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
+import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
 
 type ChatInterfaceProps = {
   isActive: boolean;
@@ -67,6 +69,8 @@ type ChatInterfaceProps = {
   onPromptBookendsChange?: (bookends: SessionPromptBookends) => void;
   /** A request to scroll to the user message sent at `timestamp`; each new object is a new request. */
   promptJumpRequest?: { timestamp: string } | null;
+  /** The side panel's slot for the running background tasks; null while the panel is closed, which keeps them above the transcript. */
+  backgroundTasksSlot?: HTMLElement | null;
 };
 
 /**
@@ -95,6 +99,7 @@ function ChatInterface({
   onShowAllTasks,
   onPromptBookendsChange,
   promptJumpRequest,
+  backgroundTasksSlot = null,
 }: ChatInterfaceProps) {
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe } = useWebSocket();
@@ -505,6 +510,13 @@ function ChatInterface({
   // overlapping the last message.
   const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt });
 
+  // The tool id of the agent call whose transcript modal is open. The row is looked up on every render so a running agent's steps stream into the modal.
+  const [openSubagentToolId, setOpenSubagentToolId] = useState<string | null>(null);
+  const closeSubagent = useCallback(() => setOpenSubagentToolId(null), []);
+  const openSubagentRow = openSubagentToolId
+    ? chatMessages.find((message) => message.isSubagentContainer && message.toolId === openSubagentToolId) ?? null
+    : null;
+
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
 
@@ -543,6 +555,7 @@ function ChatInterface({
 
   return (
     <PermissionContext.Provider value={permissionContextValue}>
+    <SubagentViewerContext.Provider value={setOpenSubagentToolId}>
       <div ref={chatRootRef} className="flex h-full min-h-0 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
         {chatFind.isOpen && (
@@ -601,6 +614,7 @@ function ChatInterface({
               visibleMessages={visibleMessages}
               loadEarlierMessages={loadEarlierMessages}
               revealMessage={revealMessage}
+              backgroundTasksSlot={backgroundTasksSlot}
               backgroundTasks={sessionActivity?.tasks}
               sendMessage={sendMessage}
               loadAllMessages={loadAllMessages}
@@ -768,6 +782,22 @@ function ChatInterface({
         currentSessionId={currentSessionId || selectedSession?.id || null}
         onSelectProviderModel={selectProviderModel}
       />
+
+      <MarkdownWorkspaceContext.Provider value={markdownWorkspaceValue}>
+        <ExpandThinkingContext.Provider value={expandThinking}>
+          <SubagentTranscriptModal
+            row={openSubagentRow}
+            onClose={closeSubagent}
+            createDiff={createDiff}
+            onFileOpen={onFileOpen}
+            showRawParameters={showRawParameters}
+            showThinking={showThinking}
+            selectedProject={selectedProject}
+            provider={provider}
+          />
+        </ExpandThinkingContext.Provider>
+      </MarkdownWorkspaceContext.Provider>
+    </SubagentViewerContext.Provider>
     </PermissionContext.Provider>
   );
 }
