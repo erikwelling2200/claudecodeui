@@ -200,6 +200,8 @@
     "keepCacheWarmStoppedByMiss": "Stopped at {{time}}: the ping missed the cache ({{read}} cached, {{written}} written). Click to keep warm again",
     "clearInput": "Clear input",
     "scrollToBottom": "Scroll to bottom",
+    "previousPrompt": "Previous prompt",
+    "nextPrompt": "Next prompt",
     "queue": {
       "sendNext": "Queue next message",
       "append": "Add to queued message",

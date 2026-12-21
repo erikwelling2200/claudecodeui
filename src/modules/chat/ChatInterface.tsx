@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownIcon } from 'lucide-react';
+import { ArrowDownIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 
 import { useTasksSettings } from '@/modules/task-master';
 import { usePaletteOpsRegister } from '@/modules/command-palette';
@@ -31,6 +31,7 @@ import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState'
 import { useSessionStore } from '@/modules/chat/hooks/useSessionStore';
 import { useSessionPromptBookends } from '@/modules/chat/hooks/useSessionPromptBookends';
 import { useChatFind } from '@/modules/chat/hooks/useChatFind';
+import { usePromptNavigation } from '@/modules/chat/hooks/usePromptNavigation';
 import { setCacheKeepalive, useCacheKeepalive } from '@/modules/chat/utils/cacheKeepalive';
 import { setRemoteControlWanted, useRemoteControl } from '@/modules/chat/utils/remoteControl';
 import {
@@ -177,6 +178,7 @@ function ChatInterface({
     ensureMessageRendered,
     jumpToPrompt,
     loadAllMessages,
+    loadOlderUntilPrompt,
     loadFullTranscript,
     allMessagesLoaded,
     isLoadingAllMessages,
@@ -501,6 +503,8 @@ function ChatInterface({
   // Mirrors ChatComposer's own visibility check so the message pane can
   // reserve enough bottom space to keep the floating status tab from
   // overlapping the last message.
+  const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt });
+
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
 
@@ -636,6 +640,25 @@ function ChatInterface({
               >
                 <ArrowDownIcon className="h-4 w-4" aria-hidden />
               </button>
+            </div>
+          )}
+          {promptNavigation.hasPrompts && (
+            <div className="absolute -top-[4.75rem] right-8 z-20 flex flex-col gap-1">
+              {([
+                ['previousPrompt', 'Previous prompt', promptNavigation.goToPrevious, ChevronUpIcon],
+                ['nextPrompt', 'Next prompt', promptNavigation.goToNext, ChevronDownIcon],
+              ] as const).map(([key, fallback, onClick, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={onClick}
+                  aria-label={t(`input.${key}`, { defaultValue: fallback })}
+                  title={t(`input.${key}`, { defaultValue: fallback })}
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-card text-muted-foreground shadow-sm transition-colors duration-200 hover:bg-accent hover:text-foreground"
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                </button>
+              ))}
             </div>
           )}
 
