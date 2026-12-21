@@ -31,6 +31,7 @@ import {
   truncateSubagentActivity,
 } from '@/shared/utils.js';
 import { sessionsDb } from '@/modules/database/index.js';
+import { jsonlLineCache } from '@/modules/providers/services/jsonl-line-cache.service.js';
 import { resolvePeerSessionId } from '@/modules/providers/list/claude/claude-peer-sessions.js';
 import { getClaudeSDKSessionStartTime } from '@/modules/providers/list/claude/claude-runtime.provider.js';
 import {
@@ -215,6 +216,44 @@ async function readClaudeSubagentMeta(metaPath: string): Promise<ClaudeSubagentM
   } catch {
     return {};
   }
+}
+
+type ClaudeSubagentSummary = {
+  /** The newest steps, truncated as they are transmitted. */
+  activity: SubagentActivity[];
+  activityCount: number;
+  model?: string;
+};
+
+const MAX_CACHED_SUBAGENT_SUMMARIES = 4096;
+const subagentSummaryCache = new Map<string, { mtimeMs: number; size: number; summary: ClaudeSubagentSummary }>();
+
+/**
+ * What a chat's history shows of one subagent, read once per version of its transcript. A finished agent's file never
+ * changes again, and a long chat can carry hundreds of them, so re-reading them all on every history read cost far more
+ * than the chat's own transcript.
+ */
+async function readClaudeSubagentSummary(transcriptPath: string): Promise<ClaudeSubagentSummary> {
+  const stat = await fsp.stat(transcriptPath).catch(() => null);
+  const cached = subagentSummaryCache.get(transcriptPath);
+  if (stat && cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.summary;
+  }
+
+  const transcript = await readClaudeSubagentTranscript(transcriptPath);
+  const summary: ClaudeSubagentSummary = {
+    activity: transcript.activity.slice(-MAX_TRANSMITTED_SUBAGENT_ACTIVITIES).map(truncateSubagentActivity),
+    activityCount: transcript.activity.length,
+    model: transcript.model,
+  };
+  if (stat) {
+    subagentSummaryCache.delete(transcriptPath);
+    subagentSummaryCache.set(transcriptPath, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+    if (subagentSummaryCache.size > MAX_CACHED_SUBAGENT_SUMMARIES) {
+      subagentSummaryCache.delete(subagentSummaryCache.keys().next().value!);
+    }
+  }
+  return summary;
 }
 
 /**
@@ -481,13 +520,8 @@ function replaceLaunchToolResultContent(message: AnyRecord, replacement: string)
  */
 async function readTranscriptRows(jsonlPath: string, providerSessionId: string): Promise<AnyRecord[]> {
   const rows: AnyRecord[] = [];
-  const fileStream = fs.createReadStream(jsonlPath);
-  const rl = readline.createInterface({ input: fileStream, crlfDelay: Infinity });
-
-  for await (const line of rl) {
-    if (!line.trim()) {
-      continue;
-    }
+  // Parsed afresh on every read: the history pipeline rewrites rows in place (timestamps, launch results).
+  for (const line of await jsonlLineCache.readLines(jsonlPath)) {
     try {
       const entry = JSON.parse(line) as AnyRecord;
       if (entry.sessionId === providerSessionId && !isClaudeNonTurnMessageRow(entry)) {
@@ -782,28 +816,32 @@ async function getSessionMessages(
       activity: SubagentActivity[];
       info: Omit<SubagentInfo, 'status'>;
     }>();
-    for (const agentId of agentIds) {
+    const subagentEntries = await Promise.all([...agentIds].map(async (agentId) => {
       const located = await findClaudeSubagentTranscript(projectDir, providerSessionId, agentId);
       if (!located) {
-        continue;
+        return null;
       }
 
-      const [transcript, meta] = await Promise.all([
-        readClaudeSubagentTranscript(located.transcriptPath),
+      const [summary, meta] = await Promise.all([
+        readClaudeSubagentSummary(located.transcriptPath),
         readClaudeSubagentMeta(located.metaPath),
       ]);
-
+      return [agentId, summary, meta] as const;
+    }));
+    for (const entry of subagentEntries) {
+      if (!entry) {
+        continue;
+      }
+      const [agentId, summary, meta] = entry;
       subagentsById.set(agentId, {
-        activity: transcript.activity
-          .slice(-MAX_TRANSMITTED_SUBAGENT_ACTIVITIES)
-          .map(truncateSubagentActivity),
+        activity: summary.activity,
         info: {
           id: agentId,
           name: meta.agentType,
           type: meta.agentType,
           description: meta.description,
-          model: transcript.model,
-          activityCount: transcript.activity.length,
+          model: summary.model,
+          activityCount: summary.activityCount,
         },
       });
     }
