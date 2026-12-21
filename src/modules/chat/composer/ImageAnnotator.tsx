@@ -118,16 +118,16 @@ const pixelRect = (canvas: HTMLCanvasElement, a: Point, b: Point): Box => {
 
 /**
  * Blurs what is already drawn inside a rectangle. The area is first shrunk to coarse blocks, which throws the
- * detail away for good, then scaled back up smoothly and softened. The strength follows the image and the
- * rectangle size, so screenshot text of any resolution ends up unreadable.
+ * detail away for good, then scaled back up smoothly and softened. The strength follows the image size, so
+ * screenshot text of any resolution ends up unreadable while still showing where it was.
  */
 const drawBlur = (context: CanvasRenderingContext2D, start: Point, end: Point) => {
   const { canvas } = context;
   const rect = pixelRect(canvas, start, end);
   if (rect.width < 1 || rect.height < 1) return;
 
-  // The second term covers large text: a rectangle drawn around a heading is as tall as the heading.
-  const block = Math.max(8, Math.round(Math.hypot(canvas.width, canvas.height) / 120), Math.round(Math.min(rect.width, rect.height) / 4));
+  // About the height of screenshot text: lines stay visible as lines, the letters do not.
+  const block = Math.max(6, Math.round(Math.hypot(canvas.width, canvas.height) / 160));
   // A margin of real pixels around the area keeps its edges from fading towards transparent.
   const source = pixelRect(canvas, { x: rect.x - block * 2, y: rect.y - block * 2 }, { x: rect.x + rect.width + block * 2, y: rect.y + rect.height + block * 2 });
   const small = document.createElement('canvas');
