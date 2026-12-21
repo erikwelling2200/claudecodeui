@@ -12,26 +12,27 @@ function renderedCenter(container: HTMLElement, message: ChatMessage): number | 
   return rect.top + rect.height / 2;
 }
 
+/** A prompt the user typed, as opposed to a subagent's or another chat's message. */
+export function isTypedPrompt(message: ChatMessage): boolean {
+  return message.type === 'user' && !message.agentMessageFrom && Boolean(message.timestamp);
+}
+
 type PromptNavigationOptions = {
   chatMessages: ChatMessage[];
   scrollContainerRef: RefObject<HTMLElement | null>;
   revealMessage: (message: ChatMessage, highlight?: boolean) => void;
-  /** True while older pages of the transcript are still on the server. */
-  hasMoreMessages: boolean;
-  loadAllMessages: () => Promise<void>;
+  /** Pages older messages in until one holds a prompt; false when there is none. */
+  loadOlderUntilPrompt: () => Promise<boolean>;
 };
 
 /**
  * Steps the transcript to the previous or next prompt the user typed, measured from the centre of the view, which is
  * where a jump leaves its target. A prompt outside the rendered window has no row, so it is reached through the nearest
  * rendered one: stepping up past the first rendered prompt goes to the one just before it. Stepping up past the first
- * loaded prompt loads the rest of the transcript and then takes the step.
+ * loaded prompt pages older messages in until one holds a prompt, then takes the step.
  */
-export function usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, hasMoreMessages, loadAllMessages }: PromptNavigationOptions) {
-  const prompts = useMemo(
-    () => chatMessages.filter((message) => message.type === 'user' && !message.agentMessageFrom && message.timestamp),
-    [chatMessages],
-  );
+export function usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt }: PromptNavigationOptions) {
+  const prompts = useMemo(() => chatMessages.filter(isTypedPrompt), [chatMessages]);
   // The first loaded prompt the view stood on when an earlier step had to wait for the older pages.
   const pendingPreviousFromRef = useRef<ChatMessage | null>(null);
 
@@ -52,17 +53,16 @@ export function usePromptNavigation({ chatMessages, scrollContainerRef, revealMe
     return undefined;
   }, [prompts, scrollContainerRef]);
 
-  const goToPrevious = useCallback(() => {
+  const goToPrevious = useCallback(async () => {
     const target = findPrevious();
     if (target) {
       revealMessage(target, true);
       return;
     }
-    if (hasMoreMessages && prompts.length > 0) {
-      pendingPreviousFromRef.current = prompts[0];
-      void loadAllMessages();
-    }
-  }, [findPrevious, hasMoreMessages, loadAllMessages, prompts, revealMessage]);
+    if (prompts.length === 0 || pendingPreviousFromRef.current) return;
+    pendingPreviousFromRef.current = prompts[0];
+    if (!(await loadOlderUntilPrompt())) pendingPreviousFromRef.current = null;
+  }, [findPrevious, loadOlderUntilPrompt, prompts, revealMessage]);
 
   // Once the older pages are in, the prompt before the one the view stood on is the step that was asked for.
   useEffect(() => {
@@ -72,10 +72,8 @@ export function usePromptNavigation({ chatMessages, scrollContainerRef, revealMe
     if (index > 0) {
       pendingPreviousFromRef.current = null;
       revealMessage(prompts[index - 1], true);
-    } else if (!hasMoreMessages) {
-      pendingPreviousFromRef.current = null;
     }
-  }, [hasMoreMessages, prompts, revealMessage]);
+  }, [prompts, revealMessage]);
 
   const goToNext = useCallback(() => {
     const container = scrollContainerRef.current;

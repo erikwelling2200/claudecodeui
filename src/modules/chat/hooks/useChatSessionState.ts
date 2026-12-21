@@ -15,6 +15,7 @@ import {
 import { createMessageHistoryRefreshCoordinator } from '@/modules/chat/utils/messageHistoryRefreshCoordinator';
 import { createCachedDiffCalculator } from '@/modules/chat/utils/messageTransforms';
 import { normalizedToChatMessages } from '@/modules/chat/hooks/useChatMessages';
+import { isTypedPrompt } from '@/modules/chat/hooks/usePromptNavigation';
 import { findSearchTargetIndex, resolveSearchWindowSize } from '@/modules/chat/utils/searchTargetLocator';
 import { readSelectedProvider } from '@/shared/selectedProvider';
 import type { SearchTarget } from '@/modules/chat/utils/searchTargetLocator';
@@ -138,6 +139,9 @@ function scrollRowIntoViewUntilSettled(container: HTMLElement, findRow: () => HT
 
 /** Stable empty list so `chatMessages` keeps its identity while no session is selected. */
 const NO_MESSAGES: NormalizedMessage[] = [];
+
+/** Messages per request while paging back to the previous prompt. */
+const PROMPT_PAGE_SIZE = 100;
 
 /**
  * The visible-window size that shows the row at `index` of `total` rows, with
@@ -607,6 +611,32 @@ export function useChatSessionState({
     },
     [captureAnchor, hasMoreMessages, isActive, isLoadingMoreMessages, selectedProject, selectedSession, sessionStore],
   );
+
+  // Pages older messages in until one holds a prompt the user typed, for stepping to the previous prompt. Nothing is
+  // requested when the store already holds the whole transcript (Ctrl+F loads it). False when there is no older prompt.
+  const loadOlderUntilPrompt = useCallback(async (): Promise<boolean> => {
+    if (!isActive || !selectedSession || isLoadingMoreRef.current) return false;
+    const sessionId = selectedSession.id;
+    const canRequest = () => isActiveRef.current && activeSessionIdRef.current === sessionId;
+    isLoadingMoreRef.current = true;
+    setIsLoadingMoreMessages(true);
+    captureAnchor();
+    try {
+      while (sessionStore.getSessionSlot(sessionId)?.hasMore && canRequest()) {
+        const { slot, prependedCount } = await sessionStore.fetchMore(sessionId, { limit: PROMPT_PAGE_SIZE, canRequest });
+        setHasMoreMessages(slot.hasMore);
+        setTotalMessages(slot.total);
+        messagesOffsetRef.current = slot.offset;
+        if (prependedCount === 0) return false;
+        setVisibleMessageCount((prev) => prev + prependedCount);
+        if (normalizedToChatMessages(slot.serverMessages.slice(0, prependedCount)).some(isTypedPrompt)) return true;
+      }
+      return false;
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMoreMessages(false);
+    }
+  }, [captureAnchor, isActive, selectedSession, sessionStore]);
 
   const handleScroll = useCallback(async () => {
     if (!isActive) return;
@@ -1279,6 +1309,7 @@ export function useChatSessionState({
     ensureMessageRendered,
     jumpToPrompt,
     loadAllMessages,
+    loadOlderUntilPrompt,
     loadFullTranscript,
     allMessagesLoaded,
     isLoadingAllMessages,
