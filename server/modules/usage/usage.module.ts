@@ -6,7 +6,7 @@ import path from 'node:path';
 import { appConfigDb, claudeApiSpendDb, claudeApiUsageDb } from '@/modules/database/index.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
 
-import { createClaudeAccountsService } from './claude-accounts.service.js';
+import { CLAUDE_LOGIN_ACCOUNT_ID, createClaudeAccountsService } from './claude-accounts.service.js';
 import { createClaudeBillingService } from './claude-billing.service.js';
 import { createClaudeCreditService } from './claude-credit.service.js';
 import { createClaudeListPrices } from './claude-list-prices.service.js';
@@ -43,7 +43,25 @@ export const claudeAccounts = createClaudeAccountsService({
       return null;
     }
   },
+  loginAccessToken: () => {
+    try {
+      const oauth = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', '.credentials.json'), 'utf8'))?.claudeAiOauth;
+      if (!oauth?.accessToken || (oauth.expiresAt && oauth.expiresAt <= Date.now())) return null;
+      return String(oauth.accessToken);
+    } catch {
+      return null;
+    }
+  },
 });
+
+/**
+ * The CLI login's limit bars. Its own reading comes first: the usage service reads with the separate usage token
+ * (~/.claude/usage-token.json), which may be signed in to a different account than the CLI login.
+ */
+function readLoginLimits() {
+  const own = claudeAccounts.limits(CLAUDE_LOGIN_ACCOUNT_ID);
+  return own.length ? own : usageService.getUsage().limits;
+}
 
 /** Used by the Claude runtime to pick each run's credential and to record what API-key turns cost. */
 export const claudeBilling = createClaudeBillingService({
@@ -52,7 +70,7 @@ export const claudeBilling = createClaudeBillingService({
   config: appConfigDb,
   spend: claudeApiSpendDb,
   usage: claudeApiUsageDb,
-  readUsageLimits: () => usageService.getUsage().limits,
+  readUsageLimits: readLoginLimits,
   accounts: claudeAccounts,
   creditCycleStart: () => claudeCredit.cycleStart(),
 });
@@ -80,7 +98,7 @@ function sendContextlessPing(prompt: string): Promise<string> {
 export const workdayPing = createWorkdayPingService({ config: appConfigDb, sendPing: sendContextlessPing });
 
 /** Used by scheduled messages to time a send after the plan's session window resets. */
-export const readUsageLimits = () => usageService.getUsage().limits;
+export const readUsageLimits = readLoginLimits;
 
 /** Used by the server entrypoint to mount the authenticated plan-usage endpoints. */
 export const usageRoutes = createUsageRouter(usageService, usageLogin, claudeBilling, claudeCredit, workdayPing, claudeAccounts);

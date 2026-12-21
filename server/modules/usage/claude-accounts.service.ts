@@ -22,6 +22,8 @@ type ClaudeAccountsDependencies = {
   fetch: typeof globalThis.fetch;
   /** The email of the CLI's own login, from `~/.claude.json`, so the same account is not added twice. */
   loginEmail: () => string | null;
+  /** The CLI login's current access token, or null when it is missing or expired. Only the CLI renews it. */
+  loginAccessToken: () => string | null;
   now?: () => number;
 };
 
@@ -31,13 +33,15 @@ export type ClaudeAccountSummary = {
   label: string;
   kind: 'login' | 'oauth';
   signInRequired: boolean;
-  /** This account's own limit bars; the CLI login's come from the usage service instead. */
+  /** This account's own limit bars, read with its own token; empty until the first reading. */
   limits: UsageLimit[];
   usageFetchedAt: number;
 };
 
 const ACCOUNTS_KEY = 'claude_accounts';
 const ORDER_KEY = 'claude_account_order';
+// Kept so the bars and the limit checks have a reading right after a restart, before the first fetch lands.
+const USAGE_KEY = 'claude_account_usage';
 // Runs bill to the plan through this token, and the usage bars need the profile scope.
 const SCOPE = 'user:inference user:profile';
 // A token is renewed this long before it expires, so a process launched with it keeps working for hours.
@@ -54,8 +58,23 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
   const now = dependencies.now ?? Date.now;
   const { config } = dependencies;
   const signIn = createClaudeOAuthSignIn({ fetch: dependencies.fetch, now, scope: SCOPE });
-  const usage = new Map<string, { limits: UsageLimit[]; fetchedAt: number }>();
+  const usage = new Map<string, { limits: UsageLimit[]; fetchedAt: number }>(readStoredUsage());
   let timer: ReturnType<typeof setInterval> | null = null;
+
+  function readStoredUsage(): [string, { limits: UsageLimit[]; fetchedAt: number }][] {
+    try {
+      const parsed = JSON.parse(config.get(USAGE_KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? Object.entries(parsed) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function setUsage(id: string, reading: { limits: UsageLimit[]; fetchedAt: number } | null): void {
+    if (reading) usage.set(id, reading);
+    else usage.delete(id);
+    config.set(USAGE_KEY, JSON.stringify(Object.fromEntries(usage)));
+  }
 
   function readAccounts(): StoredAccount[] {
     try {
@@ -133,7 +152,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
   function remove(id: string): void {
     if (id === CLAUDE_LOGIN_ACCOUNT_ID) throw new Error('The Claude login cannot be removed here');
     writeAccounts(readAccounts().filter((account) => account.id !== id));
-    usage.delete(id);
+    setUsage(id, null);
   }
 
   async function renew(account: StoredAccount): Promise<void> {
@@ -150,28 +169,29 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
   }
 
   async function refreshUsage(id: string): Promise<void> {
-    const accessToken = token(id);
+    const accessToken = id === CLAUDE_LOGIN_ACCOUNT_ID ? dependencies.loginAccessToken() : token(id);
     if (!accessToken) return;
     const response = await dependencies.fetch('https://api.anthropic.com/api/oauth/usage', { headers: { ...CLAUDE_OAUTH_API_HEADERS, Authorization: `Bearer ${accessToken}` } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const reading = parseUsageCache({ body: await response.json(), fetchedAt: now() });
-    usage.set(id, { limits: reading.limits, fetchedAt: reading.fetchedAt });
+    setUsage(id, { limits: reading.limits, fetchedAt: reading.fetchedAt });
   }
 
-  /** Refetches every extra account's usage now; a failed one keeps its last reading. */
+  /** Refetches every account's usage now, the CLI login included; a failed one keeps its last reading. */
   async function refreshAllUsage(): Promise<void> {
-    await Promise.all(readAccounts().map((account) => refreshUsage(account.id).catch(() => undefined)));
+    await Promise.all(order().map((id) => refreshUsage(id).catch(() => undefined)));
   }
 
   /** Renews tokens close to expiry and refetches usage readings older than their interval. */
   async function maintain(): Promise<void> {
     for (const account of readAccounts()) {
       if (account.expiresAt && account.expiresAt - now() < RENEW_BEFORE_MS) await renew(account);
-      if (now() - (usage.get(account.id)?.fetchedAt ?? 0) >= USAGE_REFRESH_MS) {
-        await refreshUsage(account.id).catch((error: unknown) => {
-          console.warn(`[ClaudeAccounts] Usage for ${account.label} failed: ${error instanceof Error ? error.message : error}`);
-        });
-      }
+    }
+    for (const id of order()) {
+      if (now() - (usage.get(id)?.fetchedAt ?? 0) < USAGE_REFRESH_MS) continue;
+      await refreshUsage(id).catch((error: unknown) => {
+        console.warn(`[ClaudeAccounts] Usage for ${label(id)} failed: ${error instanceof Error ? error.message : error}`);
+      });
     }
   }
 
