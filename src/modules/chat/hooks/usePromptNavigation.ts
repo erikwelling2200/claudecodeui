@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 
 import type { ChatMessage } from '@/shared/types';
 
@@ -12,48 +12,79 @@ function renderedCenter(container: HTMLElement, message: ChatMessage): number | 
   return rect.top + rect.height / 2;
 }
 
+type PromptNavigationOptions = {
+  chatMessages: ChatMessage[];
+  scrollContainerRef: RefObject<HTMLElement | null>;
+  revealMessage: (message: ChatMessage, highlight?: boolean) => void;
+  /** True while older pages of the transcript are still on the server. */
+  hasMoreMessages: boolean;
+  loadAllMessages: () => Promise<void>;
+};
+
 /**
  * Steps the transcript to the previous or next prompt the user typed, measured from the centre of the view, which is
  * where a jump leaves its target. A prompt outside the rendered window has no row, so it is reached through the nearest
- * rendered one: stepping up past the first rendered prompt goes to the one just before it.
+ * rendered one: stepping up past the first rendered prompt goes to the one just before it. Stepping up past the first
+ * loaded prompt loads the rest of the transcript and then takes the step.
  */
-export function usePromptNavigation(
-  chatMessages: ChatMessage[],
-  scrollContainerRef: RefObject<HTMLElement | null>,
-  revealMessage: (message: ChatMessage, highlight?: boolean) => void,
-) {
+export function usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, hasMoreMessages, loadAllMessages }: PromptNavigationOptions) {
   const prompts = useMemo(
     () => chatMessages.filter((message) => message.type === 'user' && !message.agentMessageFrom && message.timestamp),
     [chatMessages],
   );
+  // The first loaded prompt the view stood on when an earlier step had to wait for the older pages.
+  const pendingPreviousFromRef = useRef<ChatMessage | null>(null);
 
-  const step = useCallback((direction: -1 | 1) => {
+  const findPrevious = useCallback((): ChatMessage | undefined => {
     const container = scrollContainerRef.current;
-    if (!container || prompts.length === 0) return;
+    if (!container) return undefined;
     const view = container.getBoundingClientRect();
     const reference = view.top + view.height / 2;
-    const centers = prompts.map((prompt) => renderedCenter(container, prompt));
-
-    let target: ChatMessage | undefined;
-    if (direction === -1) {
-      for (let index = prompts.length - 1; index >= 0; index -= 1) {
-        const center = centers[index];
-        if (center === null) {
-          // Everything from here back is outside the rendered window, so this is the closest earlier prompt.
-          if (index < prompts.length - 1 && centers[index + 1] !== null) { target = prompts[index]; break; }
-          continue;
-        }
-        if (center < reference - CENTER_TOLERANCE_PX) { target = prompts[index]; break; }
+    for (let index = prompts.length - 1; index >= 0; index -= 1) {
+      const center = renderedCenter(container, prompts[index]);
+      if (center === null) {
+        // Everything from here back is outside the rendered window, so this is the closest earlier prompt.
+        if (index < prompts.length - 1) return prompts[index];
+        continue;
       }
-    } else {
-      target = prompts.find((_, index) => { const center = centers[index]; return center !== null && center > reference + CENTER_TOLERANCE_PX; });
+      if (center < reference - CENTER_TOLERANCE_PX) return prompts[index];
     }
+    return undefined;
+  }, [prompts, scrollContainerRef]);
 
+  const goToPrevious = useCallback(() => {
+    const target = findPrevious();
+    if (target) {
+      revealMessage(target, true);
+      return;
+    }
+    if (hasMoreMessages && prompts.length > 0) {
+      pendingPreviousFromRef.current = prompts[0];
+      void loadAllMessages();
+    }
+  }, [findPrevious, hasMoreMessages, loadAllMessages, prompts, revealMessage]);
+
+  // Once the older pages are in, the prompt before the one the view stood on is the step that was asked for.
+  useEffect(() => {
+    const from = pendingPreviousFromRef.current;
+    if (!from) return;
+    const index = prompts.findIndex((prompt) => prompt.timestamp === from.timestamp);
+    if (index > 0) {
+      pendingPreviousFromRef.current = null;
+      revealMessage(prompts[index - 1], true);
+    } else if (!hasMoreMessages) {
+      pendingPreviousFromRef.current = null;
+    }
+  }, [hasMoreMessages, prompts, revealMessage]);
+
+  const goToNext = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const view = container.getBoundingClientRect();
+    const reference = view.top + view.height / 2;
+    const target = prompts.find((prompt) => { const center = renderedCenter(container, prompt); return center !== null && center > reference + CENTER_TOLERANCE_PX; });
     if (target) revealMessage(target, true);
   }, [prompts, revealMessage, scrollContainerRef]);
-
-  const goToPrevious = useCallback(() => step(-1), [step]);
-  const goToNext = useCallback(() => step(1), [step]);
 
   return { hasPrompts: prompts.length > 0, goToPrevious, goToNext };
 }

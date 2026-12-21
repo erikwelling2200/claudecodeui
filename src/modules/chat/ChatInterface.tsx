@@ -502,7 +502,7 @@ function ChatInterface({
   // Mirrors ChatComposer's own visibility check so the message pane can
   // reserve enough bottom space to keep the floating status tab from
   // overlapping the last message.
-  const promptNavigation = usePromptNavigation(chatMessages, scrollContainerRef, revealMessage);
+  const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, hasMoreMessages, loadAllMessages });
 
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
@@ -642,7 +642,7 @@ function ChatInterface({
             </div>
           )}
           {promptNavigation.hasPrompts && (
-            <div className="absolute -top-[4.75rem] right-3 z-20 flex flex-col gap-1">
+            <div className="absolute -top-[4.75rem] right-8 z-20 flex flex-col gap-1">
               {([
                 ['previousPrompt', 'Previous prompt', promptNavigation.goToPrevious, ChevronUpIcon],
                 ['nextPrompt', 'Next prompt', promptNavigation.goToNext, ChevronDownIcon],
