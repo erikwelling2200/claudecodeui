@@ -1,20 +1,15 @@
 import express from 'express';
 
-import { CLAUDE_LOGIN_ACCOUNT_ID } from './claude-accounts.service.js';
 import type { createClaudeAccountsService } from './claude-accounts.service.js';
 import type { createClaudeBillingService } from './claude-billing.service.js';
 import type { createClaudeCreditService } from './claude-credit.service.js';
-import type { createUsageLoginService } from './usage-login.service.js';
-import type { createUsageService } from './usage.service.js';
 import type { createWorkdayPingService } from './workday-ping.service.js';
 
 /**
- * Creates the plan-usage routes the sidebar polls for its limit bars, the sign-in that renews their token, and the settings routes for the
- * extra subscriptions, the fallback API key and the API credit cycle.
+ * Creates the plan-usage routes the sidebar polls for each subscription's limit bars, and the settings routes for the
+ * subscriptions, the fallback API key and the API credit cycle.
  */
 export function createUsageRouter(
-  usageService: ReturnType<typeof createUsageService>,
-  usageLogin: ReturnType<typeof createUsageLoginService>,
   billing: ReturnType<typeof createClaudeBillingService>,
   credit: ReturnType<typeof createClaudeCreditService>,
   workdayPing: ReturnType<typeof createWorkdayPingService>,
@@ -23,12 +18,7 @@ export function createUsageRouter(
   const router = express.Router();
 
   const accountsResponse = () => ({ accounts: accounts.list(), billing: billing.getStatus() });
-
-  // The CLI login's own reading replaces the usage token's, which may belong to another account.
-  const withLoginReading = <T extends { limits: unknown[]; fetchedAt: number }>(usage: T): T => {
-    const login = accounts.list().find((account) => account.id === CLAUDE_LOGIN_ACCOUNT_ID);
-    return login?.limits.length ? { ...usage, limits: login.limits, fetchedAt: login.usageFetchedAt } : usage;
-  };
+  const usageResponse = async () => ({ accounts: accounts.list(), billing: billing.getStatus(), credit: await credit.getStatus() });
 
   router.get('/claude-accounts', (_request, response) => {
     response.json(accountsResponse());
@@ -72,30 +62,15 @@ export function createUsageRouter(
   });
 
   router.get('/', async (_request, response) => {
-    response.json({ ...withLoginReading(usageService.getUsage()), billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
+    response.json(await usageResponse());
   });
 
   router.post('/refresh', async (_request, response) => {
     try {
-      const [usage] = await Promise.all([usageService.refreshUsage(), accounts.refreshAllUsage()]);
-      response.json({ ...withLoginReading(usage), billing: billing.getStatus(), credit: await credit.getStatus(), accounts: accounts.list() });
+      await accounts.refreshAllUsage();
+      response.json(await usageResponse());
     } catch (error) {
       response.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-    }
-  });
-
-  router.post('/login', (_request, response) => {
-    response.json(usageLogin.start());
-  });
-
-  // Saves the token from the pasted code, then fetches a reading with it so the bars update in the same round trip.
-  router.post('/login/complete', async (request, response) => {
-    const code = typeof request.body?.code === 'string' ? request.body.code : '';
-    try {
-      await usageLogin.complete(code);
-      response.json({ ...withLoginReading(await usageService.refreshUsage()), billing: billing.getStatus(), credit: await credit.getStatus() });
-    } catch (error) {
-      response.status(400).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
 

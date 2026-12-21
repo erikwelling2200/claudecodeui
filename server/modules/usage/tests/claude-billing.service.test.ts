@@ -39,12 +39,11 @@ function createBilling(options: Options = {}) {
       sumSince: (since) => ledger.filter((row) => row.at >= since).reduce((sum, row) => sum + row.costUsd, 0),
     },
     usage: { record: (messageId, _sessionId, row, at) => { usage.set(messageId, { ...row, at }); } },
-    readUsageLimits: () => options.limits ?? [],
     accounts: {
       order: () => options.order ?? ['login', ...(options.extra ?? []).map((account) => account.id)],
       token: (id) => options.extra?.find((account) => account.id === id)?.token ?? null,
       label: (id) => id,
-      limits: (id) => options.extra?.find((account) => account.id === id)?.limits ?? [],
+      limits: (id) => (id === 'login' ? options.limits : options.extra?.find((account) => account.id === id)?.limits) ?? [],
     },
     creditCycleStart: () => options.cycleStart ?? Date.parse('2026-10-20T00:00:00Z'),
     now: () => clock,

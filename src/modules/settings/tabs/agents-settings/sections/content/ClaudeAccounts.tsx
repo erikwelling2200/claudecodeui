@@ -22,7 +22,7 @@ function formatUntil(ms: number): string {
 
 /**
  * Rendered by AccountContent for Claude: the subscriptions runs are billed to, in the order they are tried. A run
- * takes the first one not at a limit; the CLI's own login is one of them and cannot be removed here.
+ * takes the first one not at a limit. Until one is added, the list holds only this PC's own login, which stands in.
  */
 export default function ClaudeAccounts({ textClass, subtextClass }: ClaudeAccountsProps) {
   const { t } = useTranslation('settings');
@@ -96,6 +96,7 @@ export default function ClaudeAccounts({ textClass, subtextClass }: ClaudeAccoun
             <li key={account.id} className="flex items-center gap-2 rounded-md border border-border/60 px-2 py-1.5 text-sm" data-testid="claude-account-row">
               <span className={`w-4 flex-none text-right ${subtextClass}`}>{index + 1}</span>
               <span className={`min-w-0 flex-1 truncate ${textClass}`}>{account.label}</span>
+              {account.kind === 'login' && <span className={`flex-none text-xs ${subtextClass}`}>{t('agents.accounts.pcLogin')}</span>}
               {inUse && <span className="flex-none rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-700 dark:text-emerald-300">{t('agents.accounts.inUse')}</span>}
               {account.signInRequired && <span className="flex-none text-xs text-red-600 dark:text-red-400">{t('agents.accounts.signInRequired')}</span>}
               {!account.signInRequired && limit && (

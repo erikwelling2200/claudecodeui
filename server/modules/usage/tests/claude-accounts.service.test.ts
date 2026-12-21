@@ -16,12 +16,14 @@ function usageBody(weekly: number) {
 
 const EXTRA = { id: 'extra', label: 'extra@example.com', accessToken: 'extra-token', refreshToken: null, expiresAt: null };
 
-test('the CLI login and an extra account are each read with their own token', async () => {
-  const config = createConfig({ claude_accounts: JSON.stringify([EXTRA]) });
-  const weeklyByToken: Record<string, number> = { 'login-token': 20, 'extra-token': 50 };
+function bearer(init: RequestInit | undefined): string {
+  return String((init!.headers as any).Authorization).replace('Bearer ', '');
+}
+
+test("with no account added, this PC's login is the only one and is read with its own token", async () => {
   const service = createClaudeAccountsService({
-    config,
-    fetch: async (_url, init) => new Response(JSON.stringify(usageBody(weeklyByToken[String((init!.headers as any).Authorization).replace('Bearer ', '')]))),
+    config: createConfig(),
+    fetch: async (_url, init) => new Response(JSON.stringify(usageBody(bearer(init) === 'login-token' ? 20 : 99))),
     loginEmail: () => 'login@example.com',
     loginAccessToken: () => 'login-token',
     now: () => NOW,
@@ -29,9 +31,47 @@ test('the CLI login and an extra account are each read with their own token', as
 
   await service.refreshAllUsage();
 
-  const weekly = (id: string) => service.limits(id).find((limit) => limit.kind === 'weekly_all')?.percent;
-  assert.equal(weekly(CLAUDE_LOGIN_ACCOUNT_ID), 20);
-  assert.equal(weekly('extra'), 50);
+  assert.deepEqual(service.order(), [CLAUDE_LOGIN_ACCOUNT_ID]);
+  assert.equal(service.label(CLAUDE_LOGIN_ACCOUNT_ID), 'login@example.com');
+  assert.equal(service.limits(CLAUDE_LOGIN_ACCOUNT_ID).find((limit) => limit.kind === 'weekly_all')?.percent, 20);
+});
+
+test("once an account is added, this PC's login drops out of the order and is not read", async () => {
+  const tokensUsed: string[] = [];
+  const service = createClaudeAccountsService({
+    config: createConfig({ claude_accounts: JSON.stringify([EXTRA]), claude_account_order: JSON.stringify([CLAUDE_LOGIN_ACCOUNT_ID, 'extra']) }),
+    fetch: async (_url, init) => { tokensUsed.push(bearer(init)); return new Response(JSON.stringify(usageBody(50))); },
+    loginEmail: () => 'login@example.com',
+    loginAccessToken: () => 'login-token',
+    now: () => NOW,
+  });
+
+  await service.refreshAllUsage();
+
+  assert.deepEqual(service.order(), ['extra']);
+  assert.deepEqual(tokensUsed, ['extra-token']);
+});
+
+test("the account this PC is logged in to can be added like any other", async () => {
+  const service = createClaudeAccountsService({
+    config: createConfig(),
+    fetch: async (url) => {
+      if (String(url).includes('/oauth/token')) return new Response(JSON.stringify({ access_token: 'new-token', refresh_token: 'refresh', expires_in: 3600 }));
+      if (String(url).includes('/oauth/profile')) return new Response(JSON.stringify({ account: { email_address: 'login@example.com' } }));
+      return new Response(JSON.stringify(usageBody(10)));
+    },
+    loginEmail: () => 'login@example.com',
+    loginAccessToken: () => 'login-token',
+    now: () => NOW,
+  });
+
+  const state = new URL(service.startSignIn().url).searchParams.get('state');
+  await service.completeSignIn(`code#${state}`);
+
+  const [id] = service.order();
+  assert.notEqual(id, CLAUDE_LOGIN_ACCOUNT_ID);
+  assert.equal(service.label(id), 'login@example.com');
+  assert.equal(service.token(id), 'new-token');
 });
 
 test('readings survive a restart, and an expired login token leaves the last one in place', async () => {

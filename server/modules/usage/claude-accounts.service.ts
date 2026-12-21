@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 
 import { CLAUDE_OAUTH_API_HEADERS, createClaudeOAuthSignIn, refreshClaudeOAuthToken } from './claude-oauth.js';
-import { parseUsageCache } from './usage.service.js';
-import type { UsageLimit } from './usage.service.js';
+import { parseUsageResponse } from './usage-limits.js';
+import type { UsageLimit } from './usage-limits.js';
 
-/** The CLI's own `claude /login`, which is always in the order and cannot be removed here. */
+/** This PC's own `claude /login`. It stands in only while no account has been added here, and is never stored. */
 export const CLAUDE_LOGIN_ACCOUNT_ID = 'login';
 
 type StoredAccount = {
@@ -20,14 +20,14 @@ type StoredAccount = {
 type ClaudeAccountsDependencies = {
   config: { get(key: string): string | null; set(key: string, value: string): void };
   fetch: typeof globalThis.fetch;
-  /** The email of the CLI's own login, from `~/.claude.json`, so the same account is not added twice. */
+  /** The email of this PC's own login, from `~/.claude.json`, to label it while it stands in. */
   loginEmail: () => string | null;
   /** The CLI login's current access token, or null when it is missing or expired. Only the CLI renews it. */
   loginAccessToken: () => string | null;
   now?: () => number;
 };
 
-/** One subscription in the order runs try them, as the settings list shows it. */
+/** One subscription in the order runs try them, as the settings list shows it. `login` is this PC's own login. */
 export type ClaudeAccountSummary = {
   id: string;
   label: string;
@@ -52,8 +52,9 @@ const MAINTAIN_INTERVAL_MS = 5 * 60_000;
 const USAGE_REFRESH_MS = 10 * 60_000;
 
 /**
- * Keeps the extra Claude subscriptions runs can be billed to, in the user's order: their OAuth tokens (renewed in
- * the background), each one's usage bars, and the sign-in that adds one.
+ * Keeps the Claude subscriptions runs can be billed to, in the user's order: their OAuth tokens (renewed in the
+ * background), each one's usage bars, and the sign-in that adds one. Runs use this PC's own login only while no
+ * subscription has been added.
  */
 export function createClaudeAccountsService(dependencies: ClaudeAccountsDependencies) {
   const now = dependencies.now ?? Date.now;
@@ -90,7 +91,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     config.set(ACCOUNTS_KEY, JSON.stringify(accounts));
   }
 
-  /** Every account id once, the CLI login included: the stored order first, then anything it misses. */
+  /** Every account id once: the stored order first, then anything it misses. Only this PC's login when none is added. */
   function order(): string[] {
     let stored: string[] = [];
     try {
@@ -99,7 +100,8 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     } catch {
       stored = [];
     }
-    const known = [CLAUDE_LOGIN_ACCOUNT_ID, ...readAccounts().map((account) => account.id)];
+    const added = readAccounts().map((account) => account.id);
+    const known = added.length ? added : [CLAUDE_LOGIN_ACCOUNT_ID];
     return [...stored.filter((id) => known.includes(id)), ...known.filter((id) => !stored.includes(id))].filter((id, index, ids) => ids.indexOf(id) === index);
   }
 
@@ -137,11 +139,10 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     const entry = await signIn.complete(pasted);
     const email = await fetchProfileEmail(entry.accessToken);
     const accounts = readAccounts();
-    if (email && email === dependencies.loginEmail()) throw new Error(`${email} is the Claude login already. Sign in to the other account in the browser first.`);
     const existing = email ? accounts.find((account) => account.label === email) : undefined;
     const account: StoredAccount = {
       id: existing?.id ?? crypto.randomUUID(),
-      label: email ?? `Account ${accounts.length + 2}`,
+      label: email ?? `Account ${accounts.length + 1}`,
       accessToken: entry.accessToken,
       refreshToken: entry.refreshToken,
       expiresAt: entry.expiresAt,
@@ -151,7 +152,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
   }
 
   function remove(id: string): void {
-    if (id === CLAUDE_LOGIN_ACCOUNT_ID) throw new Error('The Claude login cannot be removed here');
+    if (id === CLAUDE_LOGIN_ACCOUNT_ID) throw new Error("This PC's Claude login cannot be removed here");
     writeAccounts(readAccounts().filter((account) => account.id !== id));
     setUsage(id, null);
   }
@@ -174,7 +175,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     if (!accessToken) return;
     const response = await dependencies.fetch('https://api.anthropic.com/api/oauth/usage', { headers: { ...CLAUDE_OAUTH_API_HEADERS, Authorization: `Bearer ${accessToken}` } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const reading = parseUsageCache({ body: await response.json(), fetchedAt: now() });
+    const reading = parseUsageResponse(await response.json(), now());
     setUsage(id, { limits: reading.limits, fetchedAt: reading.fetchedAt });
   }
 
