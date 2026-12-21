@@ -8,6 +8,7 @@ import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { killClaudeCliProcesses, listBusyClaudeCliSessions } from '@/modules/providers/services/claude-cli-liveness.service.js';
 import { sessionSynchronizerService } from '@/modules/providers/services/session-synchronizer.service.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+import { collectToolFilePaths } from '@/modules/providers/shared/tool-file-paths.js';
 import type {
   BackgroundTaskSummary,
   FetchHistoryOptions,
@@ -652,6 +653,15 @@ export const sessionsService = {
         sessionId,
       })),
     };
+  },
+
+  /**
+   * The absolute file paths the chat's tools and its subagents' tools read or wrote, newest use first. Read from the
+   * cached full history, so a chat that was just shown costs no re-parse.
+   */
+  async listToolFilePaths(sessionId: string): Promise<string[]> {
+    const { messages } = await sessionsService.fetchHistory(sessionId);
+    return collectToolFilePaths(messages);
   },
 
   /**

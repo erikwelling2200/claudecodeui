@@ -357,9 +357,10 @@ export const api = {
   searchFiles: (
     projectId: string,
     searchQuery: string,
-    { limit, type, sessionId }: { limit: number; type: 'file' | 'any' } & FileTreeSessionOptions,
+    // `includeSessionFiles` adds, after the project's results, files outside it that the chat's tools used.
+    { limit, type, sessionId, includeSessionFiles }: { limit: number; type: 'file' | 'any'; includeSessionFiles?: boolean } & FileTreeSessionOptions,
     options: ApiRequestOptions = {},
-  ) => get(`/api/file-tree/projects/${projectId}/files/search${query({ q: searchQuery, limit, type, sessionId })}`, options),
+  ) => get(`/api/file-tree/projects/${projectId}/files/search${query({ q: searchQuery, limit, type, sessionId, includeSessionFiles })}`, options),
   // An EventSource URL: matches stream in while the search runs. A glob can hold
   // commas (`*.{cs,ts}`), so each one is its own `glob` parameter. `rootIndexes`
   // absent searches every project folder.

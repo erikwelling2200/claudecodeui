@@ -15,7 +15,7 @@ import { listFilesWithRipgrep, watchFolderRecursively } from '@/modules/file-tre
 import { createFileTreeRouter } from '@/modules/file-tree/file-tree.routes.js';
 import { createFileTreeService } from '@/modules/file-tree/file-tree.service.js';
 import { createNativeFolderPicker } from '@/modules/file-tree/native-folder-picker.adapters.js';
-import { providerSkillsService } from '@/modules/providers/index.js';
+import { providerSkillsService, sessionsService } from '@/modules/providers/index.js';
 import { mapFoldersToSessionWorktrees } from '@/modules/worktree-claims/index.js';
 import type {
   FileTreeFileSystem,
@@ -124,6 +124,9 @@ const fileTreeServices = createFileTreeService({
   },
   skillFiles: {
     resolveEditablePath: (targetPath) => providerSkillsService.resolveManagedSkillPath(targetPath),
+  },
+  sessionToolFiles: {
+    listFilePaths: (sessionId) => sessionsService.listToolFilePaths(sessionId),
   },
 });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, type Dispatch, type SetStateAction, useState } from 'react';
+import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useState } from 'react';
 
 import { ChatInterface, SessionPromptsSection, togglePinnedMessage, usePinnedMessages } from '@/modules/chat';
 import { FileTree } from '@/modules/file-tree';
@@ -10,7 +10,7 @@ import { usePaletteOpsRegister } from '@/modules/command-palette';
 import { api } from '@/shared/api';
 import { TaskMasterPanel, useTaskMasterProjectSync, useTasksSettings } from '@/modules/task-master';
 import { WorktreeClaimsSidebar, useSessionWorktrees } from '@/modules/worktree-claims';
-import type { AppTab, ChatMessage, DirectoryRevealRequest, Project, ProjectSession, SessionEstablishedContext, SessionNavigationOptions, SessionPrompt, SessionPromptBookends, SettingsMainTab } from '@/shared/types';
+import type { AppTab, DirectoryRevealRequest, Project, ProjectSession, SessionEstablishedContext, SessionNavigationOptions, SessionPrompt, SessionPromptBookends, SettingsMainTab } from '@/shared/types';
 import { useSetUiPreference, useUiPreferences } from '@/shared/context/UiPreferencesContext';
 import { useWebSocket } from '@/shared/context/WebSocketContext';
 import { useFileOpenResolver, useFileReferenceResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
@@ -125,15 +125,10 @@ function WorkspaceMain({
     isMobile,
   });
 
-  // A ref, not state: it is read only when a link is clicked, so handing it up need not re-render this tree.
-  const transcriptLoaderRef = useRef<(() => Promise<ChatMessage[]>) | null>(null);
-  const setTranscriptLoader = useCallback((load: (() => Promise<ChatMessage[]>) | null) => { transcriptLoaderRef.current = load; }, []);
-  const loadTranscript = useCallback(() => transcriptLoaderRef.current?.() ?? Promise.resolve([]), []);
-
   // Resolves bare/partial file references (e.g. links inside chat messages) to
   // real project files before opening them in the in-app editor.
-  const resolvedFileOpen = useFileOpenResolver(selectedProject, handleFileOpen, sessionId, loadTranscript);
-  const resolveFileReference = useFileReferenceResolver(selectedProject, sessionId, loadTranscript);
+  const resolvedFileOpen = useFileOpenResolver(selectedProject, handleFileOpen, sessionId);
+  const resolveFileReference = useFileReferenceResolver(selectedProject, sessionId);
 
   useEffect(() => {
     if (!shouldShowTasksTab && activeTab === 'tasks') {
@@ -251,7 +246,6 @@ function WorkspaceMain({
                   newSessionTrigger={newSessionTrigger}
                   onShowAllTasks={tasksEnabled ? showAllTasks : null}
                   onPromptBookendsChange={setPromptBookends}
-                  onTranscriptLoaderChange={setTranscriptLoader}
                   promptJumpRequest={promptJumpRequest}
                   backgroundTasksSlot={isSidePanelOpen ? backgroundTasksSlot : null}
                 />

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { renderHook, waitFor } from '@testing-library/react';
 import { test, vi } from 'vitest';
 
-import type { ChatMessage, Project } from '@/shared/types';
+import type { Project } from '@/shared/types';
 
 /**
  * Regression guard: an absolute path must open the file it names.
@@ -21,7 +21,7 @@ vi.mock('@/shared/api', () => ({
   api: { searchFiles: (...args: unknown[]) => searchFiles(...args) },
 }));
 
-const { collectToolFilePaths, useFileOpenResolver } = await import('@/modules/project-workspace/hooks/useFileOpenResolver');
+const { useFileOpenResolver } = await import('@/modules/project-workspace/hooks/useFileOpenResolver');
 
 const ROOT = '/home/odoo/workspace/personal';
 const project: Project = { projectId: 'p1', displayName: 'personal', fullPath: ROOT };
@@ -83,6 +83,8 @@ test('the search runs in the worktrees of the chat the reference came from', asy
   result.current('src/foo.ts');
   await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
   assert.equal(searchFiles.mock.calls[0][2].sessionId, 'chat-1');
+  // So the server adds the files outside the project that the chat's tools used.
+  assert.equal(searchFiles.mock.calls[0][2].includeSessionFiles, true);
 });
 
 test('diffInfo and line survive the absolute-path shortcut', async () => {
@@ -91,74 +93,6 @@ test('diffInfo and line survive the absolute-path shortcut', async () => {
   resolve('/home/odoo/.claude/CLAUDE.md', diffInfo, 150);
   await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
   assert.deepEqual(onFileOpen.mock.calls[0].slice(1), [diffInfo, 150]);
-});
-
-const OUTSIDE = 'C:/Users/me/Downloads/Supermarket redesign/supermarket-design.md';
-const transcript = [
-  { type: 'assistant', timestamp: 1, isToolUse: true, toolName: 'Read', toolInput: { file_path: 'C:\\Users\\me\\Downloads\\old\\supermarket-design.md' } },
-  { type: 'assistant', timestamp: 2, isToolUse: true, toolName: 'Edit', toolInput: JSON.stringify({ file_path: OUTSIDE }) },
-  { type: 'assistant', timestamp: 3, isToolUse: true, toolName: 'Bash', toolInput: { command: 'ls' } },
-] as ChatMessage[];
-
-const setupWithTranscript = (messages: ChatMessage[]) => {
-  searchFiles.mockReset();
-  searchFiles.mockImplementation(answerSearch);
-  const onFileOpen = vi.fn();
-  const loadTranscript = vi.fn(async () => messages);
-  const { result } = renderHook(() => useFileOpenResolver(project, onFileOpen, 'chat-1', loadTranscript));
-  return { resolve: result.current, onFileOpen, loadTranscript };
-};
-
-test('a bare name outside the project opens the newest file of that name the chat used', async () => {
-  const { resolve, onFileOpen } = setupWithTranscript(transcript);
-  resolve('supermarket-design.md');
-  await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
-  assert.equal(onFileOpen.mock.calls[0][0], OUTSIDE);
-});
-
-test('a project file wins over the transcript, which is then not loaded', async () => {
-  const { resolve, onFileOpen, loadTranscript } = setupWithTranscript([
-    { type: 'assistant', timestamp: 1, isToolUse: true, toolName: 'Read', toolInput: { file_path: '/elsewhere/foo.ts' } },
-  ] as ChatMessage[]);
-  resolve('foo.ts');
-  await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
-  assert.equal(onFileOpen.mock.calls[0][0], `${ROOT}/src/foo.ts`);
-  assert.equal(loadTranscript.mock.calls.length, 0);
-});
-
-test('a name neither the project nor the transcript holds comes back as it was', async () => {
-  const { resolve, onFileOpen } = setupWithTranscript(transcript);
-  resolve('missing.md');
-  await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
-  assert.equal(onFileOpen.mock.calls[0][0], 'missing.md');
-});
-
-test('collectToolFilePaths keeps absolute paths only, newest first, once each', () => {
-  const paths = collectToolFilePaths([
-    ...transcript,
-    { type: 'assistant', timestamp: 4, isToolUse: true, toolName: 'Read', toolInput: { file_path: 'relative/x.md' } },
-    { type: 'assistant', timestamp: 5, isToolUse: true, toolName: 'Read', toolInput: { file_path: OUTSIDE } },
-  ] as ChatMessage[]).map((file) => file.path);
-  assert.deepEqual(paths, [OUTSIDE, 'C:/Users/me/Downloads/old/supermarket-design.md']);
-});
-
-test('a file only a subagent opened is found through the subagent tool calls', async () => {
-  const { resolve, onFileOpen } = setupWithTranscript([
-    {
-      type: 'assistant',
-      timestamp: 1,
-      isToolUse: true,
-      toolName: 'Agent',
-      toolInput: { prompt: 'Build step 3' },
-      subagentActivity: [
-        { kind: 'text', content: 'Reading the plan.' },
-        { kind: 'tool', toolName: 'Read', toolInput: { file_path: OUTSIDE } },
-      ],
-    },
-  ] as ChatMessage[]);
-  resolve('supermarket-design.md');
-  await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
-  assert.equal(onFileOpen.mock.calls[0][0], OUTSIDE);
 });
 
 test('surrounding whitespace never reaches the API as part of the path', async () => {

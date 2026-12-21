@@ -1878,6 +1878,10 @@ export type FileTreeServiceDependencies = {
   skillFiles?: {
     resolveEditablePath(targetPath: string): Promise<string | null>;
   };
+  /** The absolute paths a chat's tools and its subagents' tools read or wrote, newest first; absent in tests that do not need it. */
+  sessionToolFiles?: {
+    listFilePaths(sessionId: string): Promise<string[]>;
+  };
 };
 
 /**
@@ -1936,10 +1940,14 @@ export type FileTreeServices = {
     paths: string[],
     options: { respectGitignore: boolean; depth: number; sessionId?: string },
   ): Promise<Record<string, FileTreeNode[]>>;
+  /**
+   * With `includeSessionFiles` and a `sessionId`, the files that chat's tools used whose path ends in `query` follow the
+   * project's results, so a chat's link to a file outside the project still resolves. Their `rootIndex` is -1.
+   */
   searchProjectFiles(
     projectId: string,
     query: string,
-    options: { limit: number; type: 'file' | 'any'; sessionId?: string },
+    options: { limit: number; type: 'file' | 'any'; sessionId?: string; includeSessionFiles?: boolean },
   ): Promise<{ results: FileSearchResult[]; truncated: boolean }>;
   /** Searches inside the project's files; matches are reported through `run` while it runs. */
   searchProjectFileContents(

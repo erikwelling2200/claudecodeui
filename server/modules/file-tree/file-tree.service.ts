@@ -3,6 +3,7 @@ import path from 'node:path';
 import ignore from 'ignore';
 
 import type {
+  FileSearchResult,
   FileTreeDirectoryEntry,
   FileTreeNode,
   FileTreeServiceDependencies,
@@ -295,6 +296,47 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
     }));
     const all = roots.map((root) => root.path);
     return { primary: all[0], all, roots };
+  }
+
+  /**
+   * The files the chat's tools used whose path ends in `query` (a name, or a partial path), newest use first, minus
+   * those the project search already returned.
+   */
+  async function findSessionFiles(sessionId: string, query: string, alreadyFound: FileSearchResult[]): Promise<FileSearchResult[]> {
+    const toSlashes = (value: string) => value.replace(/\\/g, '/');
+    const target = toSlashes(query.trim()).replace(/^\.\//, '').replace(/^\/+/, '');
+    if (!target) return [];
+
+    let filePaths: string[];
+    try {
+      filePaths = await dependencies.sessionToolFiles!.listFilePaths(sessionId);
+    } catch (error) {
+      // A chat with no readable history just adds nothing; the project's own results still answer.
+      dependencies.logger.error(`Could not read the files chat ${sessionId} used`, error);
+      return [];
+    }
+
+    const seen = new Set(alreadyFound.map((result) => getPathComparisonKey(result.path)));
+    const results: FileSearchResult[] = [];
+    for (const filePath of filePaths) {
+      const normalized = path.normalize(filePath);
+      const comparable = toSlashes(normalized);
+      const key = getPathComparisonKey(normalized);
+      if (seen.has(key) || !(comparable === target || comparable.endsWith(`/${target}`))) continue;
+      seen.add(key);
+      const name = path.basename(normalized);
+      // Outside every project folder, so the file's own folder stands in as its root.
+      results.push({
+        name,
+        path: normalized,
+        relativePath: name,
+        type: 'file',
+        rootPath: path.dirname(normalized),
+        rootIndex: -1,
+        matchRanges: [[0, name.length]],
+      });
+    }
+    return results;
   }
 
   /** Fills size, mtime and permission bits; a metadata failure leaves the defaults. */
@@ -801,7 +843,11 @@ export function createFileTreeService(dependencies: FileTreeServiceDependencies)
 
     async searchProjectFiles(projectId, query, options) {
       const folders = await resolveProjectFolders(projectId, options.sessionId);
-      return dependencies.fileIndex.search(folders.all, query, options);
+      const found = await dependencies.fileIndex.search(folders.all, query, options);
+      if (!options.includeSessionFiles || !options.sessionId || !dependencies.sessionToolFiles) {
+        return found;
+      }
+      return { ...found, results: [...found.results, ...await findSessionFiles(options.sessionId, query, found.results)] };
     },
 
     async searchProjectFileContents(projectId, query, options, run) {
