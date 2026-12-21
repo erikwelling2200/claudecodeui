@@ -480,6 +480,12 @@
       "submitCallback": "Finish",
       "reconnectAll": "Reconnect failed",
       "refresh": "Refresh",
+      "add": "Add server",
+      "remove": "Remove {{name}}",
+      "connectsNextMessage": "Connects with the next message",
+      "connectsNextStart": "Connects when the chat's process next starts",
+      "disconnectsNextMessage": "Disconnects with the next message",
+      "disconnectsNextStart": "Disconnects when the chat's process next stops",
       "tools_one": "{{count}} tool",
       "tools_other": "{{count}} tools",
       "summary": "{{connected}} of {{total}} connected",
@@ -488,7 +494,9 @@
         "failed": "Failed",
         "needs-auth": "Needs auth",
         "pending": "Connecting",
-        "disabled": "Disabled"
+        "disabled": "Disabled",
+        "notStarted": "Not started",
+        "removed": "Removed"
       }
     },
     "modalMeta": {

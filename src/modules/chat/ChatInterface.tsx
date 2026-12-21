@@ -766,6 +766,7 @@ function ChatInterface({
         activeProvider={provider}
         activeProviderModel={currentProviderModel}
         currentSessionId={currentSessionId || selectedSession?.id || null}
+        selectedProject={selectedProject}
         onSelectProviderModel={selectProviderModel}
       />
     </PermissionContext.Provider>

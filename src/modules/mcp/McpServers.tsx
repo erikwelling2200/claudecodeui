@@ -2,7 +2,7 @@ import { Edit3, ExternalLink, Globe, Lock, Plus, Server, Terminal, Trash2, Users
 import { useTranslation } from 'react-i18next';
 
 import type { McpProject, McpProvider, McpScope, ProviderMcpServer } from '@/shared/types';
-import { IS_PLATFORM } from '@/shared/utils';
+import { IS_PLATFORM, isManagedMcpServer } from '@/shared/utils';
 import { ActionMenu, Badge, Button } from '@/shared/ui';
 import { MCP_GLOBAL_SUPPORTED_TRANSPORTS, MCP_PROVIDER_NAMES } from '@/shared/constants';
 import { useMcpServers } from '@/modules/mcp/hooks/useMcpServers';
@@ -54,11 +54,6 @@ const getScopeLabel = (scope: McpScope): string => {
 const getServerKey = (server: ProviderMcpServer): string => (
   `${server.provider}:${server.scope}:${server.workspacePath || 'global'}:${server.name}`
 );
-
-// Servers prefixed with `cloudcli-` are written and removed automatically by a
-// CloudCLI feature toggle (e.g. the Browser tab), not added by the user. They are
-// shown read-only so users don't edit/delete them out of sync with the feature.
-const isManagedServer = (server: ProviderMcpServer): boolean => server.name.startsWith('cloudcli-');
 
 function ConfigLine({ label, children }: { label: string; children: string }) {
   if (!children) {
@@ -191,7 +186,7 @@ export default function McpServers({ selectedProvider, currentProjects }: McpSer
         )}
 
         {servers.map((server) => {
-          const managed = isManagedServer(server);
+          const managed = isManagedMcpServer(server.name);
 
           return (
             <div key={getServerKey(server)} className="rounded-lg border border-border bg-card/50 p-4">
