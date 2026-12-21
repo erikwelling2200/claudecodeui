@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 
 import { chatToolsService } from '@/modules/chat-tools/index.js';
-import { projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { projectsDb, sessionsDb, userPreferencesDb } from '@/modules/database/index.js';
 import { providerModelsService, sessionPermissionModeService, sessionsService } from '@/modules/providers/index.js';
 import { chatRunRegistry } from '@/modules/websocket/services/chat-run-registry.service.js';
 import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
@@ -359,6 +359,19 @@ export function onTurnDispatched(listener: (sessionId: string, provider: LLMProv
   };
 }
 
+/**
+ * The tool rules the user set for a provider (`claudePermissions` and the like), which the composer sends with every
+ * turn as `toolsSettings`. Null when the user never set any or there is no user to read them for.
+ */
+export function readStoredToolsSettings(userId: string | number | null, provider: LLMProvider): AnyRecord | null {
+  const numericUserId = Number(userId);
+  if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
+    return null;
+  }
+  const stored = userPreferencesDb.getPreferences(numericUserId)[`${provider}Permissions`];
+  return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored as AnyRecord : null;
+}
+
 async function dispatchRun(
   ws: WebSocket | null,
   userId: string | number | null,
@@ -421,6 +434,9 @@ async function dispatchRun(
   }
 
   const uniqueAttachments = readVerifiedAttachments(clientOptions);
+  // A turn no composer sent (an automatic continue, a scheduled message, resume_chat) runs under the same tool rules
+  // as a typed one. A process launched without them would also refuse every later composer turn as a live turn.
+  const toolsSettings = clientOptions.toolsSettings ?? readStoredToolsSettings(userId, provider);
 
   // The provider runtimes receive the stable app session id. When their
   // CLI/SDK needs the provider-native id for resume, they resolve it from the
@@ -431,6 +447,7 @@ async function dispatchRun(
   const runtimeOptions: AnyRecord = {
     ...clientOptions,
     ...extraRuntimeOptions,
+    ...(toolsSettings ? { toolsSettings } : {}),
     // Attachments are re-validated server-side: only direct children of the
     // global upload store may reach provider runtimes or their file tools.
     attachments: uniqueAttachments,

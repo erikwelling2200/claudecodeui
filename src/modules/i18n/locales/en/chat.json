@@ -346,7 +346,14 @@
       "count": "{{count}} tasks",
       "prompt": {
         "title": "This session still has background work running",
-        "description": "A new message starts a new turn, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
+        "description": "Sending now starts a new process, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
+        "reason": {
+          "edit": "Editing an earlier message needs a new process.",
+          "noLiveProcess": "The process running this work cannot take a new message right now.",
+          "effort": "The process was started with effort {{launched}}, and this message uses {{requested}}.",
+          "allowedToolsRemoved": "The process was started allowing {{count}} tools this message does not allow: {{tools}}.",
+          "deniedToolsChanged": "This message denies other tools than the process was started with ({{added}} more, {{removed}} fewer): {{tools}}."
+        },
         "cancel": "Cancel",
         "queue": "Queue",
         "sendAnyway": "Send anyway"

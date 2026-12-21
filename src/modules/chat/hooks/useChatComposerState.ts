@@ -37,7 +37,8 @@ import {
   isPlanRequest,
   readPlanCommentsForClaude,
 } from '@/modules/chat/utils/planReview';
-import { describeBackgroundTask, ownBackgroundTasks, sendFitsLiveTurn } from '@/modules/chat/utils/backgroundTasks';
+import { describeBackgroundTask, describeLiveTurnMismatch, findLiveTurnMismatch, ownBackgroundTasks } from '@/modules/chat/utils/backgroundTasks';
+import type { LiveTurnMismatch } from '@/modules/chat/utils/backgroundTasks';
 import {
   addPendingSteer,
   markPendingSteerCancelling,
@@ -833,11 +834,11 @@ export function useChatComposerState({
   const backgroundSendResolverRef = useRef<((choice: BackgroundSendChoice) => void) | null>(null);
 
   const askBeforeSendingOverBackgroundWork = useCallback(
-    (work: string[]) => new Promise<BackgroundSendChoice>((resolve) => {
+    (work: string[], reason: string) => new Promise<BackgroundSendChoice>((resolve) => {
       // Only one prompt at a time: a stale one is answered "cancel".
       backgroundSendResolverRef.current?.('cancel');
       backgroundSendResolverRef.current = resolve;
-      setBackgroundSendPrompt({ work });
+      setBackgroundSendPrompt({ work, reason });
     }),
     [],
   );
@@ -1332,15 +1333,17 @@ export function useChatComposerState({
       // is the safe alternative.
       const backgroundActivity = processingSessionsRef.current?.get(targetSessionId);
       // An edit resumes the conversation partway, which only a new process does.
-      const goesIntoLiveProcess = Boolean(
-        backgroundActivity?.liveTurn
-        && !editingAnchorId
-        && sendFitsLiveTurn(backgroundActivity.liveTurn, queuedSubmission?.options ?? buildSendOptions(currentInput)),
-      );
-      if (backgroundActivity?.background && !goesIntoLiveProcess) {
-        const work = ownBackgroundTasks(backgroundActivity.tasks ?? [])
+      const liveTurnMismatch: LiveTurnMismatch | null = !backgroundActivity?.background
+        ? null
+        : editingAnchorId
+          ? { kind: 'edit' }
+          : !backgroundActivity.liveTurn
+            ? { kind: 'noLiveProcess' }
+            : findLiveTurnMismatch(backgroundActivity.liveTurn, queuedSubmission?.options ?? buildSendOptions(currentInput));
+      if (liveTurnMismatch) {
+        const work = ownBackgroundTasks(backgroundActivity?.tasks ?? [])
           .map((task) => describeBackgroundTask(task, t));
-        const choice = await askBeforeSendingOverBackgroundWork(work);
+        const choice = await askBeforeSendingOverBackgroundWork(work, describeLiveTurnMismatch(liveTurnMismatch, t));
         if (choice === 'cancel') {
           return;
         }

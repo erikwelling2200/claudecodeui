@@ -157,24 +157,73 @@ export function describeBackgroundTask(task: BackgroundTaskSummary, t: TFunction
 const readToolList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 
+/** Why a send cannot go into the process holding a session's background work. */
+export type LiveTurnMismatch =
+  | { kind: 'edit' }
+  | { kind: 'noLiveProcess' }
+  | { kind: 'effort'; launched: string | null; requested: string | null }
+  | { kind: 'allowedToolsRemoved'; tools: string[] }
+  | { kind: 'deniedToolsChanged'; added: string[]; removed: string[] };
+
 /**
- * Whether a send with these options goes into the process holding a session's
- * background work, so the work keeps running and there is nothing to ask.
+ * What stops a send with these options from going into the process holding a
+ * session's background work, or null when it goes in and the work keeps running.
  *
- * Mirrors the server's rule for the terms it reports: the model and the
- * permission mode can change on a running process; effort cannot, and the
- * tool lists may only allow more and must deny the same. Anything else
- * replaces the process, which is what the send-over-background-work prompt
- * is about.
+ * Mirrors the server's rule for the terms it reports (`liveTurnTermsAccept`):
+ * the model and the permission mode can change on a running process; effort
+ * cannot, and the tool lists may only allow more and must deny the same.
  */
-export function sendFitsLiveTurn(terms: LiveTurnTerms, options: QueuedSendOptions): boolean {
+export function findLiveTurnMismatch(terms: LiveTurnTerms, options: QueuedSendOptions): LiveTurnMismatch | null {
   const toolsSettings = (options.toolsSettings ?? {}) as Record<string, unknown>;
   const effort = typeof options.effort === 'string' && options.effort !== 'default' ? options.effort : null;
-  const allowed = new Set(readToolList(toolsSettings.allowedTools));
-  const denied = new Set(readToolList(toolsSettings.disallowedTools));
+  if (terms.effort !== effort) {
+    return { kind: 'effort', launched: terms.effort, requested: effort };
+  }
 
-  return terms.effort === effort
-    && terms.allowedTools.every((tool) => allowed.has(tool))
-    && new Set(terms.disallowedTools).size === denied.size
-    && terms.disallowedTools.every((tool) => denied.has(tool));
+  const allowed = new Set(readToolList(toolsSettings.allowedTools));
+  const removedAllowed = terms.allowedTools.filter((tool) => !allowed.has(tool));
+  if (removedAllowed.length > 0) {
+    return { kind: 'allowedToolsRemoved', tools: removedAllowed };
+  }
+
+  const denied = new Set(readToolList(toolsSettings.disallowedTools));
+  const launchedDenied = new Set(terms.disallowedTools);
+  const added = [...denied].filter((tool) => !launchedDenied.has(tool));
+  const removed = [...launchedDenied].filter((tool) => !denied.has(tool));
+  if (added.length > 0 || removed.length > 0) {
+    return { kind: 'deniedToolsChanged', added, removed };
+  }
+
+  return null;
+}
+
+/** One sentence for the send-over-background-work prompt saying why the send needs a new process. */
+export function describeLiveTurnMismatch(mismatch: LiveTurnMismatch, t: TFunction): string {
+  switch (mismatch.kind) {
+    case 'edit':
+      return t('claudeStatus.backgroundTask.prompt.reason.edit', { defaultValue: 'Editing an earlier message needs a new process.' });
+    case 'noLiveProcess':
+      return t('claudeStatus.backgroundTask.prompt.reason.noLiveProcess', {
+        defaultValue: 'The process running this work cannot take a new message right now.',
+      });
+    case 'effort':
+      return t('claudeStatus.backgroundTask.prompt.reason.effort', {
+        launched: mismatch.launched ?? 'default',
+        requested: mismatch.requested ?? 'default',
+        defaultValue: 'The process was started with effort {{launched}}, and this message uses {{requested}}.',
+      });
+    case 'allowedToolsRemoved':
+      return t('claudeStatus.backgroundTask.prompt.reason.allowedToolsRemoved', {
+        count: mismatch.tools.length,
+        tools: mismatch.tools.slice(0, 3).join(', '),
+        defaultValue: 'The process was started allowing {{count}} tools this message does not allow: {{tools}}.',
+      });
+    case 'deniedToolsChanged':
+      return t('claudeStatus.backgroundTask.prompt.reason.deniedToolsChanged', {
+        added: mismatch.added.length,
+        removed: mismatch.removed.length,
+        tools: [...mismatch.added, ...mismatch.removed].slice(0, 3).join(', '),
+        defaultValue: 'This message denies other tools than the process was started with ({{added}} more, {{removed}} fewer): {{tools}}.',
+      });
+  }
 }

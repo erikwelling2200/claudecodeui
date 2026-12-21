@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import { appConfigDb, sessionDraftsDb, sessionsDb, userDb } from '@/modules/database/index.js';
 import { providerMcpService, providerRuntimeService, sessionPermissionModeService, sessionsService } from '@/modules/providers/index.js';
-import { broadcastRemoteControl, broadcastSessionUpserted, chatRunRegistry, runDetachedChatTurn } from '@/modules/websocket/index.js';
+import { broadcastRemoteControl, broadcastSessionUpserted, chatRunRegistry, readStoredToolsSettings, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { ChatToolsAppendMode, ChatToolsSettings, LiveMcpServerStatus, LLMProvider, ProviderMcpServer } from '@/shared/types.js';
 import { AGENT_SESSION_ID_ENV, AppError, appendPromptText, findServerRoot, getModuleDirectory, mayRegisterUserMcp, setAgentParentSessionResolver, setAgentSessionEnvExtras } from '@/shared/utils.js';
@@ -433,10 +433,6 @@ export const chatToolsService = {
     if (!target) {
       throw new AppError(`Session "${input.targetSessionId}" was not found.`, { code: 'SESSION_NOT_FOUND', statusCode: 404 });
     }
-    if (chatRunRegistry.isProcessing(target.session_id) || (runtime.hasBackgroundWork(target.session_id) && !runtime.acceptsLiveTurn(target.session_id, {}))) {
-      throw new AppError(`Chat "${target.session_id}" is still running. Message it with SendMessage instead.`, { code: 'SESSION_BUSY', statusCode: 409 });
-    }
-
     // 'auto' is a Claude permission mode; other providers keep their own default.
     const options = {
       ...(target.model ? { model: target.model } : {}),
@@ -444,6 +440,13 @@ export const chatToolsService = {
       ...(target.provider === 'claude' ? { permissionMode: 'auto' } : {}),
     };
     const userId = userDb.getFirstUser()?.id ?? null;
+    // The turn runs under the user's stored tool rules, so the live-process check has to compare those.
+    const toolsSettings = readStoredToolsSettings(userId, target.provider as LLMProvider);
+    const liveTurnOptions = toolsSettings ? { ...options, toolsSettings } : options;
+    if (chatRunRegistry.isProcessing(target.session_id) || (runtime.hasBackgroundWork(target.session_id) && !runtime.acceptsLiveTurn(target.session_id, liveTurnOptions))) {
+      throw new AppError(`Chat "${target.session_id}" is still running. Message it with SendMessage instead.`, { code: 'SESSION_BUSY', statusCode: 409 });
+    }
+
     void runDetachedChatTurn({ sessionId: target.session_id, userId, content: input.message, options }, { runtime })
       .then((result) => {
         if (result.error) console.error(`[ChatTools] The chat resumed by session ${callerSessionId} failed: ${result.error}`);

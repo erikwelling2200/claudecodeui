@@ -5,7 +5,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 
 import '@/modules/i18n';
 import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
-import { sendFitsLiveTurn } from '@/modules/chat/utils/backgroundTasks';
+import { findLiveTurnMismatch } from '@/modules/chat/utils/backgroundTasks';
 import { clearQueuedMessage, readQueuedMessage } from '@/shared/chatDrafts';
 import type * as ChatDrafts from '@/shared/chatDrafts';
 import type { BackgroundSendChoice, PermissionMode, Project, ProjectSession, SessionActivityMap } from '@/shared/types';
@@ -135,6 +135,7 @@ test('sending on a session with background work asks first, naming the session\'
 
   assert.deepEqual(view.result.current.backgroundSendPrompt, {
     work: ['Workflow frontend-architecture-audit', 'Agent Survey the repo'],
+    reason: 'The process running this work cannot take a new message right now.',
   });
   assert.equal(sends().length, 0, 'nothing is sent while the prompt is open');
 
@@ -239,16 +240,35 @@ test('a session whose held process can take the turn sends without asking', asyn
 
 test('a held process takes a send in any permission mode', () => {
   for (const permissionMode of ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions'] as PermissionMode[]) {
-    assert.equal(sendFitsLiveTurn(liveTurn, { permissionMode, effort: 'medium' }), true, permissionMode);
+    assert.equal(findLiveTurnMismatch(liveTurn, { permissionMode, effort: 'medium' }), null, permissionMode);
   }
-  assert.equal(sendFitsLiveTurn(liveTurn, { effort: 'medium', toolsSettings: { skipPermissions: true } }), true, 'skip permissions');
+  assert.equal(findLiveTurnMismatch(liveTurn, { effort: 'medium', toolsSettings: { skipPermissions: true } }), null, 'skip permissions');
 });
 
-test('a send the held process cannot take still asks first', async () => {
+test('a mismatch names what differs from the launch', () => {
+  assert.deepEqual(findLiveTurnMismatch(liveTurn, { effort: 'high' }), { kind: 'effort', launched: 'medium', requested: 'high' });
+  assert.deepEqual(
+    findLiveTurnMismatch({ ...liveTurn, allowedTools: ['Read', 'Edit'] }, { effort: 'medium', toolsSettings: { allowedTools: ['Read', 'Write'] } }),
+    { kind: 'allowedToolsRemoved', tools: ['Edit'] },
+  );
+  // A process launched with no denied tools, while the composer denies some: what a server-started turn used to leave.
+  assert.deepEqual(
+    findLiveTurnMismatch(liveTurn, { effort: 'medium', toolsSettings: { disallowedTools: ['Bash(sudo:*)'] } }),
+    { kind: 'deniedToolsChanged', added: ['Bash(sudo:*)'], removed: [] },
+  );
+});
+
+test('a send the held process cannot take still asks first, and says why', async () => {
   // Launched at another effort: only a new process can change that.
   const { view, sends } = render(withLiveTurn({ ...liveTurn, effort: 'high' }));
   await act(async () => { view.result.current.setInput('hello'); });
+  const pending = startSubmit(view);
+  await waitFor(() => assert.notEqual(view.result.current.backgroundSendPrompt, null));
+  assert.match(view.result.current.backgroundSendPrompt!.reason, /effort high, and this message uses medium/);
 
-  await submitAndAnswer(view, 'cancel');
+  await act(async () => {
+    view.result.current.resolveBackgroundSendPrompt('cancel');
+    await pending;
+  });
   assert.equal(sends().length, 0);
 });
