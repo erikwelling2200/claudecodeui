@@ -5,7 +5,7 @@ import { commentsService } from '@/modules/comments/index.js';
 import { sessionTasksServices } from '@/modules/session-tasks/index.js';
 import { chatWorktreeLocks, readSuffix, readUnitKey, recordSessionWorktreeClaim } from '@/modules/worktree-claims/index.js';
 import type { SessionTaskStatus, SessionWorktreeCheckout } from '@/shared/types.js';
-import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils.js';
+import { AppError, asyncHandler, createApiSuccessResponse, secretsMatch } from '@/shared/utils.js';
 
 function readRequiredString(value: unknown, name: string): string {
   const parsed = typeof value === 'string' ? value.trim() : '';
@@ -23,7 +23,7 @@ export const chatToolsMcpRoutes = express.Router();
 
 chatToolsMcpRoutes.use((req, res, next) => {
   const match = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization || '').trim());
-  if (match?.[1] !== chatToolsService.getMcpToken()) {
+  if (!secretsMatch(match?.[1], chatToolsService.getMcpToken())) {
     res.status(401).json({ success: false, error: { code: 'INVALID_MCP_TOKEN', message: 'Invalid chat tools MCP token.' } });
     return;
   }
