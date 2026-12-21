@@ -214,7 +214,11 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
             ) : (
               <button
                 type="button"
-                onClick={onLoadAll}
+                // An agent's modal opens by its launch call's id, so it shows as soon as the loaded history holds that row.
+                onClick={() => {
+                  if (task.taskType === 'local_agent' && openSubagent) openSubagent(task.toolUseId);
+                  onLoadAll();
+                }}
                 title={`${[kind, name].filter(Boolean).join(' · ')} · ${t('workflow.taskRowNotLoaded', 'Launched earlier in this conversation; click to load it')}`}
                 className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
               >
