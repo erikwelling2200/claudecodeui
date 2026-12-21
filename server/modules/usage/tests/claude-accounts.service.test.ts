@@ -56,7 +56,7 @@ test("the account this PC is logged in to can be added like any other", async ()
   const service = createClaudeAccountsService({
     config: createConfig(),
     fetch: async (url) => {
-      if (String(url).includes('/oauth/token')) return new Response(JSON.stringify({ access_token: 'new-token', refresh_token: 'refresh', expires_in: 3600 }));
+      if (String(url).includes('/oauth/token')) return new Response(JSON.stringify({ access_token: 'new-token', refresh_token: 'refresh', expires_in: 3600, scope: 'user:inference user:mcp_servers' }));
       if (String(url).includes('/oauth/profile')) return new Response(JSON.stringify({ account: { email_address: 'login@example.com' } }));
       return new Response(JSON.stringify(usageBody(10)));
     },
@@ -72,6 +72,7 @@ test("the account this PC is logged in to can be added like any other", async ()
   assert.notEqual(id, CLAUDE_LOGIN_ACCOUNT_ID);
   assert.equal(service.label(id), 'login@example.com');
   assert.equal(service.token(id), 'new-token');
+  assert.equal(service.scopes(id), 'user:inference user:mcp_servers');
 });
 
 test('readings survive a restart, and an expired login token leaves the last one in place', async () => {

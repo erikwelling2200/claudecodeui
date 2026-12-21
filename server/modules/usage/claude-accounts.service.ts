@@ -13,6 +13,8 @@ type StoredAccount = {
   accessToken: string;
   refreshToken: string | null;
   expiresAt: number | null;
+  /** The scopes the token was granted, space-separated; absent on accounts added before they were kept. */
+  scopes?: string;
   /** The last renewal failed for good; the account is skipped until it is signed in again. */
   signInRequired?: boolean;
 };
@@ -119,6 +121,12 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     return account.accessToken;
   }
 
+  /** The scopes a run on this account tells the CLI its token has, so it loads the account's claude.ai connectors. */
+  function scopes(id: string): string | null {
+    if (id === CLAUDE_LOGIN_ACCOUNT_ID) return null;
+    return readAccounts().find((entry) => entry.id === id)?.scopes || SCOPE;
+  }
+
   function label(id: string): string {
     if (id === CLAUDE_LOGIN_ACCOUNT_ID) return dependencies.loginEmail() ?? 'Claude login';
     return readAccounts().find((account) => account.id === id)?.label ?? id;
@@ -146,6 +154,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
       accessToken: entry.accessToken,
       refreshToken: entry.refreshToken,
       expiresAt: entry.expiresAt,
+      scopes: entry.scopes,
     };
     writeAccounts(existing ? accounts.map((stored) => (stored.id === existing.id ? account : stored)) : [...accounts, account]);
     await refreshUsage(account.id).catch(() => undefined);
@@ -224,5 +233,5 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     });
   }
 
-  return { order, setOrder, token, label, limits, list, startSignIn: signIn.start, completeSignIn, remove, refreshUsage, refreshAllUsage, start, stop };
+  return { order, setOrder, token, scopes, label, limits, list, startSignIn: signIn.start, completeSignIn, remove, refreshUsage, refreshAllUsage, start, stop };
 }
