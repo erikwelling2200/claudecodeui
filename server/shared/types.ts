@@ -705,7 +705,7 @@ export type ProviderPermissionDecision = {
 
 export type ProviderRuntimePermissionGateway = {
   resolve(requestId: string, decision: ProviderPermissionDecision): void;
-  listPending(sessionId: string): unknown[];
+  listPending(sessionId: string): Array<{ requestId: string }>;
 };
 
 /**

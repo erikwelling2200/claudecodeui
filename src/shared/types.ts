@@ -283,6 +283,9 @@ export type SyncProcessingSessions = (
 /** Reports whether one session is currently producing a response; false for one that only has background tasks running. */
 export type IsSessionProcessing = (sessionId?: string | null) => boolean;
 
+/** Permission prompts and questions waiting for the user: request id to the session that asked. */
+export type PendingPromptMap = ReadonlyMap<string, string>;
+
 /** One running session as reported by the server, before it is folded into the client-side activity map. */
 export type SessionActivitySnapshot = {
   sessionId: string;

@@ -3106,7 +3106,7 @@ function getActiveClaudeSDKSessions() {
  * @returns {Array} Array of pending permission request objects
  */
 function getPendingApprovalsForSession(sessionId: string) {
-  const pending: AnyRecord[] = [];
+  const pending: Array<AnyRecord & { requestId: string }> = [];
   for (const [requestId, resolver] of pendingToolApprovals.entries()) {
     if (resolver._sessionId === sessionId) {
       pending.push({

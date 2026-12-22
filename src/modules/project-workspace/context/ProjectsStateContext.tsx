@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 import { useProjectsState } from '@/modules/project-workspace/hooks/useProjectsState';
+import { usePolledPrompts } from '@/shared/context/SessionProtectionContext';
 import type { IsSessionProcessing,ServerEvent } from '@/shared/types';
 
 type ProjectsState = ReturnType<typeof useProjectsState>;
@@ -70,6 +71,7 @@ export function ProjectsStateProvider({
     sendMessage,
     isMobile,
     isSessionProcessing,
+    polledPrompts: usePolledPrompts(),
   });
 
   const sidebarState = useMemo<ProjectSidebarState>(

@@ -8,7 +8,8 @@ import type { ServerEvent,
   LLMProvider,
   LoadingProgress,
   Project,
-  ProjectSession,IsSessionProcessing } from '@/shared/types';
+  ProjectSession,IsSessionProcessing, PendingPromptMap } from '@/shared/types';
+import { useSessionAttention } from '@/modules/project-workspace/hooks/useSessionAttention';
 import { mergeProjectSelectionMetadata } from '@/modules/project-workspace/utils/projectSelectionMetadata';
 import { readSelectedProvider } from '@/shared/selectedProvider';
 
@@ -20,7 +21,11 @@ type UseProjectsStateArgs = {
   sendMessage: (message: unknown) => void;
   isMobile: boolean;
   isSessionProcessing: IsSessionProcessing;
+  /** Prompts the running-sessions poll reports, for sessions this tab gets no realtime events from. */
+  polledPrompts?: PendingPromptMap;
 };
+
+const NO_PROMPTS: PendingPromptMap = new Map();
 
 /**
  * Shape of the per-session sidebar delta (`kind: session_upserted`). It carries
@@ -472,11 +477,13 @@ export function useProjectsState({
   sendMessage,
   isMobile,
   isSessionProcessing,
+  polledPrompts = NO_PROMPTS,
 }: UseProjectsStateArgs) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [selectedSession, setSelectedSession] = useState<ProjectSession | null>(null);
-  const [attentionSessionIds, setAttentionSessionIds] = useState<Set<string>>(new Set());
+  // Unlike unread output, a pending prompt stays flagged while it is on screen: viewing it does not answer it.
+  const { attentionSessionIds, clearSessionAttention, handleAttentionEvent } = useSessionAttention(polledPrompts);
   // Mutated in place and never replaced: it mirrors localStorage and is not rendered itself.
   const [markedUnreadSessionIds] = useState(readMarkedUnreadSessionIds);
   const [unreadSessionIds, setUnreadSessionIds] = useState<Set<string>>(() => new Set(markedUnreadSessionIds));
@@ -591,28 +598,11 @@ export function useProjectsState({
     sendMessageRef.current({ type: 'chat.mark-read', sessionId: targetSessionId });
   }, []);
 
-  /** Unlike unread output, a pending prompt stays flagged while it is on screen: viewing it does not answer it. */
-  const markSessionAttention = useCallback((targetSessionId: string) => {
-    setAttentionSessionIds((previous) => {
-      if (previous.has(targetSessionId)) {
-        return previous;
-      }
-
-      const next = new Set(previous);
-      next.add(targetSessionId);
-      return next;
-    });
-  }, []);
-
   const markSessionUnread = useCallback((targetSessionId: string) => {
     if (!flagSession(setUnreadSessionIds, targetSessionId)) {
       announceSessionRead(targetSessionId);
     }
   }, [announceSessionRead, flagSession]);
-
-  const clearSessionAttention = useCallback((targetSessionId: string) => {
-    setAttentionSessionIds((previous) => withoutSessionId(previous, targetSessionId));
-  }, []);
 
   const clearSessionUnread = useCallback((targetSessionId: string) => {
     setUnreadSessionIds((previous) => withoutSessionId(previous, targetSessionId));
@@ -892,13 +882,8 @@ export function useProjectsState({
         ? event.sessionId
         : null;
       if (eventSessionId) {
-        if (event.kind === 'permission_request') {
-          markSessionAttention(eventSessionId);
-        } else if (event.kind === 'permission_resolved' || event.kind === 'permission_cancelled') {
-          // Answered, possibly from another tab, so it no longer waits on the user.
-          clearSessionAttention(eventSessionId);
-        } else if (event.kind === 'complete') {
-          clearSessionAttention(eventSessionId);
+        handleAttentionEvent(eventSessionId, event);
+        if (event.kind === 'complete') {
           markSessionUnread(eventSessionId);
         } else if (event.kind === 'session_read') {
           // Seen on another device or tab.
@@ -1021,7 +1006,7 @@ export function useProjectsState({
     };
 
     return subscribe(handleEvent);
-  }, [clearSessionAttention, clearSessionUnread, isSessionProcessing, markSessionAttention, markSessionUnread, navigate, refreshProjectsSilently, sessionId, subscribe]);
+  }, [clearSessionUnread, handleAttentionEvent, isSessionProcessing, markSessionUnread, navigate, refreshProjectsSilently, sessionId, subscribe]);
 
   useEffect(() => {
     return () => {

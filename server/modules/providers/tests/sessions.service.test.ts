@@ -334,6 +334,30 @@ test('running sessions with no background work are the chat runs alone', { concu
   });
 });
 
+test('running sessions name the prompts a run is waiting on, also when no client is attached', { concurrency: false }, async () => {
+  await withIsolatedDatabase(async () => {
+    for (const appSessionId of ['waiting-session', 'working-session']) {
+      sessionsDb.createAppSession(appSessionId, 'claude', '/tmp/running-project');
+      assert.ok(chatRunRegistry.startRun({ appSessionId, provider: 'claude', providerSessionId: null, connection: null, userId: null }));
+    }
+
+    const permissions = {
+      resolve: () => undefined,
+      listPending: (sessionId: string) => (sessionId === 'waiting-session' ? [{ requestId: 'r1' }, { requestId: 'r2' }] : []),
+    };
+    await withClaudeCliRegistry([], async () => await withProviders(
+      { claude: { run: async () => undefined, abort: () => false, permissions } },
+      async () => {
+        const sessions = await sessionsService.listRunningSessions();
+        assert.deepEqual(sessions.map((session) => [session.sessionId, session.pendingPromptIds]), [
+          ['waiting-session', ['r1', 'r2']],
+          ['working-session', undefined],
+        ]);
+      },
+    ));
+  });
+});
+
 test('running sessions report a turn driven by the Claude CLI', { concurrency: false }, async () => {
   await withIsolatedDatabase(async () => {
     sessionsDb.createAppSession('cli-session', 'claude', '/tmp/running-project');
