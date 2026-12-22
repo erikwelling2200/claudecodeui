@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { waitFor } from '@/shared/tests/wait-for.js';
+
 import { CLAUDE_LOGIN_ACCOUNT_ID, createClaudeAccountsService } from '../claude-accounts.service.js';
 
 const NOW = Date.parse('2026-12-21T10:00:00Z');
@@ -98,4 +100,27 @@ test('readings survive a restart, and an expired login token leaves the last one
 
   assert.equal(fetched, false);
   assert.equal(second.limits(CLAUDE_LOGIN_ACCOUNT_ID).find((limit) => limit.kind === 'weekly_all')?.percent, 30);
+});
+
+test('a renewed token is stored before listeners hear of it, and an unsubscribed one hears nothing', async () => {
+  const account = { ...EXTRA, refreshToken: 'refresh', expiresAt: NOW + 3_600_000 };
+  const service = createClaudeAccountsService({
+    config: createConfig({ claude_accounts: JSON.stringify([account]) }),
+    fetch: async (url) => (String(url).includes('/oauth/token')
+      ? new Response(JSON.stringify({ access_token: 'renewed-token', refresh_token: 'refresh-2', expires_in: 8 * 3600 }))
+      : new Response(JSON.stringify(usageBody(10)))),
+    loginEmail: () => null,
+    loginAccessToken: () => null,
+    now: () => NOW,
+  });
+  const heard: unknown[] = [];
+  service.onTokenChange(() => { throw new Error('a broken listener'); });
+  service.onTokenChange((id, token) => { heard.push([id, token, service.token(id)]); });
+  service.onTokenChange(() => { heard.push('unsubscribed'); })();
+
+  service.start();
+  await waitFor(() => heard.length > 0);
+  service.stop();
+
+  assert.deepEqual(heard, [['extra', 'renewed-token', 'renewed-token']]);
 });

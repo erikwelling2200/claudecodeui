@@ -42,7 +42,7 @@ import {
 } from '@/modules/notifications/index.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
 import { recordSessionBranchFromToolUse } from '@/modules/session-branches/index.js';
-import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
+import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeAccounts, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
 import type { ClaudeBilling } from '@/modules/usage/index.js';
 import {
   getReportedClaudeContextWindow,
@@ -512,6 +512,11 @@ export function buildClaudeSdkEnv(hostEnv: NodeJS.ProcessEnv = process.env): Nod
 /** The credential variables a launch env carries, so two launches can be compared on what they bill to. */
 function readCredentialEnv(env: NodeJS.ProcessEnv | undefined): string {
   return JSON.stringify([env?.ANTHROPIC_API_KEY ?? null, env?.ANTHROPIC_AUTH_TOKEN ?? null, env?.CLAUDE_CODE_OAUTH_TOKEN ?? null]);
+}
+
+/** The subscription whose token a run is launched with; null on this PC's own login, which the CLI renews itself. */
+function readTokenAccountId(billing: ClaudeBilling): string | null {
+  return billing.mode === 'subscription' && billing.account.token ? billing.account.id : null;
 }
 
 // Tools plan mode lets through without a prompt, on top of the user's own allow list. Naming the chat changes nothing in
@@ -1556,6 +1561,7 @@ async function queryClaudeSDK(
   let queryInstance: ClaudeQuery | null = null;
   // Looks for a subscription earlier in the order than the one this run bills to.
   let subscriptionBackTimer: ReturnType<typeof setInterval> | null = null;
+  let stopFollowingToken: (() => void) | null = null;
 
   try {
     const resolvedModel = await context.resolveResumeModel(sessionId, options.model);
@@ -1994,6 +2000,13 @@ async function queryClaudeSDK(
       return { behavior: 'deny', message: decision.message ?? 'User denied tool use' };
     };
 
+    const tokenAccountId = readTokenAccountId(billing);
+    // The token may have been renewed, and so revoked, since the billing was resolved.
+    const currentToken = tokenAccountId ? claudeAccounts.token(tokenAccountId) : null;
+    if (currentToken) {
+      sdkOptions.env = { ...sdkOptions.env, CLAUDE_CODE_OAUTH_TOKEN: currentToken };
+    }
+
     // The SDK's own `query`, unless the caller supplies one (tests script the
     // stream to drive the hold logic below without a CLI process).
     const createQuery = context.createQuery ?? query;
@@ -2032,6 +2045,14 @@ async function queryClaudeSDK(
     const launchMcpServers = JSON.stringify(sdkOptions.mcpServers ?? null);
     const launchCwd = sdkOptions.cwd ?? null;
     const launchCredential = readCredentialEnv(sdkOptions.env);
+    if (tokenAccountId) {
+      stopFollowingToken = claudeAccounts.onTokenChange((accountId, accessToken) => {
+        if (accountId !== tokenAccountId) return;
+        // The CLI applies this stdin message to its own environment without a turn, so its next request, and those of
+        // its subagents, use the new token.
+        pushPrompt([{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: accessToken } }]);
+      });
+    }
     // Whether this process bills to an API key: launched on one, or handed one by settings.json, which the CLI
     // reads itself and the env cannot override. The CLI states its source on `init`.
     let billedToKey = billing.mode === 'api_key';
@@ -2098,7 +2119,9 @@ async function queryClaudeSDK(
           && (!turn.providerSessionId || turn.providerSessionId === capturedSessionId)
           // A billing switch needs a new process, unless that would end background work still running in this one. A
           // process on a subscription at its limit cannot reach the model at all, so it is replaced anyway.
-          && (readCredentialEnv(next.env) === launchCredential
+          // Renewed tokens are pushed into this process, so on the same subscription it already has the current one.
+          && ((tokenAccountId !== null && readTokenAccountId(turn.billing) === tokenAccountId)
+            || readCredentialEnv(next.env) === launchCredential
             || (backgroundWork.hasOutstanding(sessionKey()!) && !(launchAccount && claudeBilling.accountBlocked(launchAccount))));
         if (!sameLaunch) {
           return null;
@@ -2657,6 +2680,7 @@ async function queryClaudeSDK(
     if (subscriptionBackTimer) {
       clearInterval(subscriptionBackTimer);
     }
+    stopFollowingToken?.();
     // Always close stdin — otherwise an aborted or failed run leaves the CLI
     // process (and its MCP servers) alive until the server exits.
     releasePromptStream();

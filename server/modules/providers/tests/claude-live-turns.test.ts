@@ -20,6 +20,7 @@ import {
   cancelClaudeSDKSteer,
   steerClaudeSDKTurn,
 } from '@/modules/providers/list/claude/claude-runtime.provider.js';
+import { claudeAccounts, claudeBilling } from '@/modules/usage/index.js';
 import type { NormalizedMessage, ProviderRuntimeContext } from '@/shared/types.js';
 import { waitFor } from '@/shared/tests/wait-for.js';
 
@@ -90,7 +91,7 @@ function createScriptedQuery(): { createQuery: NonNullable<ProviderRuntimeContex
     const stream = streams[streams.length - 1]!;
     void (async () => {
       for await (const message of prompt) {
-        prompts.push(String((message as { message: { content: unknown } }).message.content));
+        if ('message' in (message as object)) prompts.push(String((message as { message: { content: unknown } }).message.content));
         stdin.push(message as Record<string, unknown>);
       }
       stream.released = true;
@@ -817,4 +818,33 @@ test('an idle launch waits between turns with no prompt, and its first turn goes
     await idleRun;
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+test("a renewed subscription token reaches the running process, which then takes the next turn", async (t) => {
+  let token = 'token-1';
+  const listeners = new Set<(id: string, accessToken: string) => void>();
+  t.mock.method(claudeBilling, 'resolve', () => ({ mode: 'subscription', account: { id: 'plan', label: 'plan', token } }));
+  t.mock.method(claudeAccounts, 'token', () => token);
+  t.mock.method(claudeAccounts, 'onTokenChange', (listener: (id: string, accessToken: string) => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  });
+  const renew = (id: string, accessToken: string) => { for (const listener of listeners) listener(id, accessToken); };
+  const updates = (script: Scripted) => script.stdin.filter((message) => message.type === 'update_environment_variables');
+
+  await withHeldSession('app-live-token', async ({ script, queries, send }) => {
+    renew('another-plan', 'other-token');
+    token = 'token-2';
+    renew('plan', token);
+    await waitFor(() => updates(script).length > 0);
+    assert.deepEqual(updates(script), [{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: 'token-2' } }]);
+
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.equal(queries(), 1, 'no new process for the renewed token');
+    script.emit(result());
+    await second.run;
+  }, {}, { withBackgroundAgent: false });
+
+  assert.equal(listeners.size, 0, 'an ended process stops listening');
 });

@@ -47,7 +47,8 @@ const USAGE_KEY = 'claude_account_usage';
 // The scopes `claude /login` asks for: runs launched with this token load the account's claude.ai connectors only
 // with user:mcp_servers, and the usage bars need user:profile.
 const SCOPE = 'user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload';
-// A token is renewed this long before it expires, so a process launched with it keeps working for hours.
+// Renewing revokes the old token at once; running processes get the new one through `onTokenChange`. This early, a
+// renewal that fails for a while still lands before the token expires.
 const RENEW_BEFORE_MS = 3 * 3_600_000;
 const MAINTAIN_INTERVAL_MS = 5 * 60_000;
 // The usage endpoint is tightly rate limited, like the CLI login's reading.
@@ -63,6 +64,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
   const { config } = dependencies;
   const signIn = createClaudeOAuthSignIn({ fetch: dependencies.fetch, now, scope: SCOPE });
   const usage = new Map<string, { limits: UsageLimit[]; fetchedAt: number }>(readStoredUsage());
+  const tokenListeners = new Set<(id: string, accessToken: string) => void>();
   let timer: ReturnType<typeof setInterval> | null = null;
 
   function readStoredUsage(): [string, { limits: UsageLimit[]; fetchedAt: number }][] {
@@ -121,6 +123,22 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     return account.accessToken;
   }
 
+  /** Calls `listener` with every account's new token as it replaces the old one, until the returned function is called. */
+  function onTokenChange(listener: (id: string, accessToken: string) => void): () => void {
+    tokenListeners.add(listener);
+    return () => { tokenListeners.delete(listener); };
+  }
+
+  function emitTokenChange(id: string, accessToken: string): void {
+    for (const listener of tokenListeners) {
+      try {
+        listener(id, accessToken);
+      } catch (error) {
+        console.error('[ClaudeAccounts] A token listener failed:', error);
+      }
+    }
+  }
+
   /** The scopes a run on this account tells the CLI its token has, so it loads the account's claude.ai connectors. */
   function scopes(id: string): string | null {
     if (id === CLAUDE_LOGIN_ACCOUNT_ID) return null;
@@ -157,6 +175,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
       scopes: entry.scopes,
     };
     writeAccounts(existing ? accounts.map((stored) => (stored.id === existing.id ? account : stored)) : [...accounts, account]);
+    emitTokenChange(account.id, account.accessToken);
     await refreshUsage(account.id).catch(() => undefined);
   }
 
@@ -171,6 +190,7 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     try {
       const renewed = await refreshClaudeOAuthToken(dependencies.fetch, account.refreshToken, SCOPE, now);
       writeAccounts(readAccounts().map((stored) => (stored.id === account.id ? { ...stored, ...renewed, signInRequired: false } : stored)));
+      emitTokenChange(account.id, renewed.accessToken);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn(`[ClaudeAccounts] Renewing ${account.label} failed: ${message}`);
@@ -233,5 +253,5 @@ export function createClaudeAccountsService(dependencies: ClaudeAccountsDependen
     });
   }
 
-  return { order, setOrder, token, scopes, label, limits, list, startSignIn: signIn.start, completeSignIn, remove, refreshUsage, refreshAllUsage, start, stop };
+  return { order, setOrder, token, onTokenChange, scopes, label, limits, list, startSignIn: signIn.start, completeSignIn, remove, refreshUsage, refreshAllUsage, start, stop };
 }
