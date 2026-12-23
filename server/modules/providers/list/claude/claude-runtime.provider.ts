@@ -2000,7 +2000,8 @@ async function queryClaudeSDK(
       return { behavior: 'deny', message: decision.message ?? 'User denied tool use' };
     };
 
-    const tokenAccountId = readTokenAccountId(billing);
+    // Changes when the running process is moved to another subscription.
+    let tokenAccountId = readTokenAccountId(billing);
     // The token may have been renewed, and so revoked, since the billing was resolved.
     const currentToken = tokenAccountId ? claudeAccounts.token(tokenAccountId) : null;
     if (currentToken) {
@@ -2045,12 +2046,15 @@ async function queryClaudeSDK(
     const launchMcpServers = JSON.stringify(sdkOptions.mcpServers ?? null);
     const launchCwd = sdkOptions.cwd ?? null;
     const launchCredential = readCredentialEnv(sdkOptions.env);
+    // The CLI applies this stdin message to its own environment without a turn, so its next request, and those of its
+    // subagents, use the new token.
+    const pushToken = (accessToken: string) => {
+      pushPrompt([{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: accessToken } }]);
+    };
     if (tokenAccountId) {
       stopFollowingToken = claudeAccounts.onTokenChange((accountId, accessToken) => {
         if (accountId !== tokenAccountId) return;
-        // The CLI applies this stdin message to its own environment without a turn, so its next request, and those of
-        // its subagents, use the new token.
-        pushPrompt([{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: accessToken } }]);
+        pushToken(accessToken);
       });
     }
     // Whether this process bills to an API key: launched on one, or handed one by settings.json, which the CLI
@@ -2062,6 +2066,18 @@ async function queryClaudeSDK(
     let lastRateLimitInfo: AnyRecord | null = null;
     // The subscription this process bills to, or `api` for the key; a key from settings.json counts once `init` names it.
     let launchAccount = claudeBillingAccountId(billing);
+    // Whether this process can be moved to the subscription `target` bills to without a restart: both have a token.
+    const canMoveTo = (target: ClaudeBilling) => !billedToKey && tokenAccountId !== null && readTokenAccountId(target) !== null;
+    // Moves the running process, its subagents included, to the subscription `target` bills to.
+    const moveTo = (target: ClaudeBilling) => {
+      if (target.mode !== 'subscription' || !target.account.token || target.account.id === tokenAccountId) return;
+      tokenAccountId = target.account.id;
+      launchAccount = target.account.id;
+      // The last word on limits was about the account this process has left.
+      lastRateLimitInfo = null;
+      // Renewed since `target` was resolved, its token there is revoked.
+      pushToken(claudeAccounts.token(target.account.id) ?? target.account.token);
+    };
     // Main-thread tool calls without a result yet. A process waits for none to be running before it stops for a
     // better subscription, so a build or a test run is never cut off.
     const runningToolUses = new Set<string>();
@@ -2081,6 +2097,13 @@ async function queryClaudeSDK(
     // order is looked at again every minute rather than at one known reset.
     subscriptionBackTimer = setInterval(() => {
       if (subscriptionBackDue || !launchAccount || !claudeBilling.betterAccountAvailable(launchAccount)) return;
+      const target = claudeBilling.resolve();
+      if (canMoveTo(target)) {
+        const key = sessionKey();
+        // An idle process spends nothing, and its next turn starts one with the other account's connectors.
+        if (!betweenTurns || (key && backgroundWork.hasOutstanding(key))) moveTo(target);
+        return;
+      }
       subscriptionBackDue = true;
       checkSubscriptionBack();
     }, SUBSCRIPTION_CHECK_MS);
@@ -2117,12 +2140,12 @@ async function queryClaudeSDK(
           && JSON.stringify(next.settings ?? null) === launchSettings
           && JSON.stringify(turn.mcpServers ?? null) === launchMcpServers
           && (!turn.providerSessionId || turn.providerSessionId === capturedSessionId)
-          // A billing switch needs a new process, unless that would end background work still running in this one. A
-          // process on a subscription at its limit cannot reach the model at all, so it is replaced anyway.
+          // A billing switch needs a new process, unless that would end background work still running in this one; then
+          // the process is moved to the other subscription. Where it cannot be moved it stays as it is, except on a
+          // subscription at its limit: that cannot reach the model at all, so the process is replaced anyway.
           // Renewed tokens are pushed into this process, so on the same subscription it already has the current one.
-          && ((tokenAccountId !== null && readTokenAccountId(turn.billing) === tokenAccountId)
-            || readCredentialEnv(next.env) === launchCredential
-            || (backgroundWork.hasOutstanding(sessionKey()!) && !(launchAccount && claudeBilling.accountBlocked(launchAccount))));
+          && ((tokenAccountId !== null ? readTokenAccountId(turn.billing) === tokenAccountId : readCredentialEnv(next.env) === launchCredential)
+            || (backgroundWork.hasOutstanding(sessionKey()!) && (canMoveTo(turn.billing) || !(launchAccount && claudeBilling.accountBlocked(launchAccount)))));
         if (!sameLaunch) {
           return null;
         }
@@ -2193,6 +2216,7 @@ async function queryClaudeSDK(
         }
 
         const settled = new Promise<void>((resolve) => { settleDeliveredTurn = resolve; });
+        if (canMoveTo(turn.billing)) moveTo(turn.billing);
         pushPrompt(trackPrompt(turn.messages));
         return { settled };
       },
