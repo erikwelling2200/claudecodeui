@@ -1058,6 +1058,8 @@ const INTERNAL_CONTENT_PREFIXES = [
   'Base directory for this skill:',
   // The path of an image the user attached, which the bubble already shows.
   '[Image: source:',
+  // The scale factor of an image that was shrunk before the model saw it.
+  '[Image: original ',
   '[Your previous response had no visible output',
   '[Your previous response reached the output limit with no visible output',
 ] as const;
