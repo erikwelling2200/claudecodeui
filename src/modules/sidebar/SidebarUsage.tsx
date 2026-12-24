@@ -85,8 +85,12 @@ export default function SidebarUsage({ t }: { t: TFunction }) {
   const longPressFired = useRef(false);
 
   const load = useCallback(async () => {
-    const response = await api.usage.get();
-    if (response.ok) setUsage(await response.json());
+    try {
+      const response = await api.usage.get();
+      if (response.ok) setUsage(await response.json());
+    } catch (error) {
+      console.warn('Could not read the plan usage:', error);
+    }
     setNow(Date.now());
   }, []);
 

@@ -66,6 +66,9 @@ export const authenticatedFetch = (
  */
 const SEND_REQUEST_TIMEOUT_MS = 30_000;
 
+/** Limit for requests that are repeated on a timer. */
+const POLL_TIMEOUT_MS = 20_000;
+
 /** The slowest upload speed that is still waited for, on top of SEND_REQUEST_TIMEOUT_MS. */
 const MIN_UPLOAD_BYTES_PER_MS = 50;
 
@@ -170,6 +173,13 @@ export function readApiErrorMessage(body: unknown): string | null {
 }
 
 const get = (url: string, options: ApiRequestOptions = {}) => authenticatedFetch(url, options);
+
+/**
+ * A GET that is repeated on a timer. Over plain HTTP the browser opens at most
+ * six connections to the server for all tabs together, so polls that are never
+ * answered would pile up until nothing else, a page reload included, gets through.
+ */
+const poll = (url: string) => get(url, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
 
 const withBody =
   (method: string) =>
@@ -518,7 +528,7 @@ export const api = {
     createWorktree: (projectId: string, unit: string, suffix: string, from: string) =>
       post('/api/worktree-claims/worktrees', { project: projectId, unit, suffix, from }),
     job: (jobId: string) => get(`/api/worktree-claims/jobs/${encodeURIComponent(jobId)}`),
-    claims: (sessionId: string) => get(`/api/worktree-claims/claims${query({ session: sessionId })}`),
+    claims: (sessionId: string) => poll(`/api/worktree-claims/claims${query({ session: sessionId })}`),
     release: (unitKey: string, suffix: string) => post('/api/worktree-claims/release', { unit: unitKey, suffix }),
     // The worktrees a chat works in, kept after its locks expire.
     sessionWorktrees: (sessionId: string) => get(`/api/worktree-claims/session-worktrees${query({ session: sessionId })}`),
@@ -537,11 +547,11 @@ export const api = {
   },
 
   sessionBranches: {
-    list: (sessionId: string) => get(`/api/session-branches${query({ session: sessionId })}`),
+    list: (sessionId: string) => poll(`/api/session-branches${query({ session: sessionId })}`),
   },
 
   sessionTasks: {
-    list: (sessionId: string) => get(`/api/session-tasks${query({ session: sessionId })}`),
+    list: (sessionId: string) => poll(`/api/session-tasks${query({ session: sessionId })}`),
   },
 
   // Provider (coding agent) endpoints — models, capabilities, sessions, MCP, skills.
@@ -786,7 +796,7 @@ export const api = {
 
   // Claude plan limits shown at the bottom of the sidebar
   usage: {
-    get: () => get('/api/usage'),
+    get: () => poll('/api/usage'),
     refresh: () => post('/api/usage/refresh'),
     claudeApiKey: () => get('/api/usage/claude-api-key'),
     saveClaudeApiKey: (key: string) => put('/api/usage/claude-api-key', { key }),

@@ -10,20 +10,23 @@ import { createClaudeAccountsService } from './claude-accounts.service.js';
 import { createClaudeBillingService } from './claude-billing.service.js';
 import { createClaudeCreditService } from './claude-credit.service.js';
 import { createClaudeListPrices } from './claude-list-prices.service.js';
+import { createFetchWithDeadline } from './fetch-with-deadline.js';
 import { createUsageRouter } from './usage.routes.js';
 import { createWorkdayPingService } from './workday-ping.service.js';
 
+const fetchWithDeadline = createFetchWithDeadline(globalThis.fetch, 30_000);
+
 const claudeCredit = createClaudeCreditService({
   config: appConfigDb,
-  fetch: globalThis.fetch,
-  listPrices: createClaudeListPrices({ fetch: globalThis.fetch }),
+  fetch: fetchWithDeadline,
+  listPrices: createClaudeListPrices({ fetch: fetchWithDeadline }),
   recentUsage: (since) => claudeApiUsageDb.listSince(since),
 });
 
 /** Used by the server entrypoint to keep the subscriptions' tokens and usage fresh, and by the usage routes to manage them. */
 export const claudeAccounts = createClaudeAccountsService({
   config: appConfigDb,
-  fetch: globalThis.fetch,
+  fetch: fetchWithDeadline,
   loginEmail: () => {
     try {
       return JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude.json'), 'utf8'))?.oauthAccount?.emailAddress ?? null;

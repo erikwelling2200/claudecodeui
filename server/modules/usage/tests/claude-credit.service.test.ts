@@ -212,3 +212,16 @@ test('changing the renewal day refetches, still learning prices from 31 days bac
   assert.equal(costRequests(requests)[1].searchParams.get('starting_at'), '2026-10-11T00:00:00Z');
   assert.equal(status.amount, 180);
 });
+
+test('the status is answered while a report never arrives', async () => {
+  const credit = createClaudeCreditService({
+    config: { get: (key) => (key === 'claude_cost_report_key' ? 'sk-org-key' : null), set: () => undefined },
+    fetch: () => new Promise<Response>(() => undefined),
+    listPrices: { load: async () => () => undefined },
+    recentUsage: () => [],
+    now: () => NOW,
+    statusWaitMs: 10,
+  });
+  assert.equal((await credit.getStatus()).org, null);
+  assert.equal((await credit.getStatus()).keyHint, '-key');
+});

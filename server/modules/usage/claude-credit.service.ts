@@ -10,6 +10,7 @@ type ClaudeCreditDependencies = {
   /** This app's own API-key usage recorded at or after `since`, for the minutes the usage report has not caught up with. */
   recentUsage: (since: number) => UsageResult[];
   now?: () => number;
+  statusWaitMs?: number;
 };
 
 /** The organization's API spend over the current credit cycle, as `/api/usage` reports it; amounts are USD, times epoch milliseconds. */
@@ -34,6 +35,8 @@ const REFRESH_MS = 60_000;
 // The usage report runs about half an hour behind, so today's most recent minutes come from this app's own usage instead.
 const REPORT_LAG_MS = 30 * 60_000;
 const REQUEST_TIMEOUT_MS = 10_000;
+// How long a status request waits for a running refresh before answering with the last reading.
+const STATUS_WAIT_MS = 5_000;
 const DAY_MS = 86_400_000;
 // How many finished days the per-unit prices are learned from, at least; the whole cycle when it is longer.
 const PRICE_HISTORY_DAYS = 31;
@@ -133,6 +136,7 @@ function isoSeconds(at: number): string {
  */
 export function createClaudeCreditService(dependencies: ClaudeCreditDependencies) {
   const now = dependencies.now ?? Date.now;
+  const statusWaitMs = dependencies.statusWaitMs ?? STATUS_WAIT_MS;
   const { config } = dependencies;
   let cache: { key: string; cycleStart: number; today: number; cycle: number; todayUnpriced: boolean; fetchedAt: number } | null = null;
   let lastAttemptAt = 0;
@@ -279,8 +283,11 @@ export function createClaudeCreditService(dependencies: ClaudeCreditDependencies
     };
   }
 
+  /** The current reading. The sidebar polls this, so a slow report is not waited for; the next poll shows it. */
   async function getStatus(): Promise<ClaudeCreditStatus> {
-    await refresh();
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([refresh(), new Promise<void>((resolve) => { timer = setTimeout(resolve, statusWaitMs); })]);
+    clearTimeout(timer);
     return snapshot();
   }
 
