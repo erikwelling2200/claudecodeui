@@ -201,3 +201,50 @@ test('a server that never announced receipts gets each message once, and the soc
   act(() => socket(1).serverOpens());
   assert.equal(socket(1).sent.length, 0);
 });
+
+/** Mirrors the provider's probe interval and timeout. */
+const PROBE_INTERVAL_MS = 25_000;
+const PROBE_TIMEOUT_MS = 10_000;
+
+test('an idle socket that stopped answering is dropped without a message being sent', () => {
+  renderProvider();
+  act(() => socket(0).serverOpensWithReceipts());
+  act(() => { vi.advanceTimersByTime(PROBE_INTERVAL_MS); });
+  assert.deepEqual(socket(0).sent.map((frame) => [frame.type, frame.sessions]), [['chat.subscribe', []]]);
+  assert.equal(api?.connectionStatus, 'connected');
+
+  act(() => { vi.advanceTimersByTime(PROBE_TIMEOUT_MS); });
+  assert.equal(api?.connectionStatus, 'disconnected');
+  act(() => { vi.advanceTimersByTime(3000); });
+  act(() => socket(1).serverOpensWithReceipts());
+  assert.equal(api?.connectionStatus, 'connected');
+});
+
+test('a socket that answers its probes is kept', () => {
+  renderProvider();
+  act(() => socket(0).serverOpensWithReceipts());
+  for (let round = 0; round < 4; round += 1) {
+    act(() => { vi.advanceTimersByTime(PROBE_INTERVAL_MS); });
+    act(() => socket(0).serverAcknowledgesAll());
+  }
+  act(() => { vi.advanceTimersByTime(PROBE_TIMEOUT_MS); });
+  assert.equal(api?.connectionStatus, 'connected');
+  assert.equal(FakeWebSocket.instances.length, 1);
+});
+
+test('returning to the page probes at once', () => {
+  renderProvider();
+  act(() => socket(0).serverOpensWithReceipts());
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  assert.equal(socket(0).sent.length, 1);
+  act(() => { vi.advanceTimersByTime(PROBE_TIMEOUT_MS); });
+  assert.equal(api?.connectionStatus, 'disconnected');
+});
+
+test('a handshake that never finishes is given up and tried again', () => {
+  renderProvider();
+  act(() => { vi.advanceTimersByTime(15_000); });
+  assert.equal(api?.connectionStatus, 'disconnected');
+  act(() => { vi.advanceTimersByTime(3000); });
+  assert.equal(FakeWebSocket.instances.length, 2);
+});

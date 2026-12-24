@@ -59,6 +59,20 @@ export const authenticatedFetch = (
   });
 };
 
+/**
+ * Limit for requests a chat send waits for. The composer ignores Enter while a
+ * send is under way, so a request on a dead connection that never settles would
+ * leave it unresponsive until the page is reloaded.
+ */
+const SEND_REQUEST_TIMEOUT_MS = 30_000;
+
+/** The slowest upload speed that is still waited for, on top of SEND_REQUEST_TIMEOUT_MS. */
+const MIN_UPLOAD_BYTES_PER_MS = 50;
+
+const formDataBytes = (formData: FormData): number => (
+  [...formData.values()].reduce((total, value) => total + (typeof value === 'string' ? value.length : value.size), 0)
+);
+
 // ─── Request helpers ────────────────────────────────────────────────────────
 // Every endpoint below goes through these so verb, JSON encoding and query
 // serialization stay consistent across the whole frontend.
@@ -514,7 +528,7 @@ export const api = {
     list: (targetKind: string, targetKey: string) => get(`/api/comments${query({ kind: targetKind, key: targetKey })}`),
     // The open threads as plain text for Claude; awaitingOnly keeps the threads where the user wrote last.
     formatForClaude: (targetKind: string, targetKey: string, awaitingOnly: boolean) =>
-      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`),
+      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
     createThread: (targetKind: string, targetKey: string, anchor: CommentAnchor, body: string) =>
       post('/api/comments/threads', { targetKind, targetKey, anchor, body }),
     reply: (threadId: number, body: string) => post(`/api/comments/threads/${threadId}/messages`, { body }),
@@ -561,7 +575,7 @@ export const api = {
       initialMessage?: unknown;
       /** Starts the chat without CLAUDE.md, settings, hooks or appended instructions. */
       noContext?: boolean;
-    }) => post('/api/providers/sessions', payload),
+    }) => post('/api/providers/sessions', payload, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
     sessionMessages: (
       sessionId: string,
       pagination: { limit?: number | null; offset?: number } = {},
@@ -627,6 +641,7 @@ export const api = {
   assets: {
     uploadFiles: (formData: FormData, requestId?: string) =>
       authenticatedFetch('/api/assets/files', {
+        signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS + formDataBytes(formData) / MIN_UPLOAD_BYTES_PER_MS),
         method: 'POST',
         headers: requestId ? { 'X-Upload-Request-ID': requestId } : {},
         body: formData,
@@ -675,8 +690,10 @@ export const api = {
     // Appends to the scope's queued message on the server and returns the
     // message that is now queued.
     appendQueuedMessage: (scope: string, queuedMessage: unknown) =>
-      post('/api/user/drafts/queued-message', { scope, queuedMessage }),
-    clearQueuedMessage: (scope: string) => del('/api/user/drafts/queued-message', { scope }),
+      post('/api/user/drafts/queued-message', { scope, queuedMessage }, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
+    // An append for the same chat waits for this one, so it is limited too.
+    clearQueuedMessage: (scope: string) =>
+      del('/api/user/drafts/queued-message', { scope }, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
   },
 
   // Server-side settings: API keys, stored credentials, notifications, web push
