@@ -104,7 +104,7 @@ function describeTask(message: ChatMessage, t: TFunction) {
 
 /**
  * Rendered by chat's ChatMessagesPane, in the side panel beside the chat or,
- * while that is closed, above the transcript: one entry per background task —
+ * while that is closed on desktop, above the transcript: one entry per background task —
  * workflow, agent or command — that is still running, stoppable from its ✕.
  * An agent opens its transcript when clicked; anything else scrolls to its
  * card. Renders nothing while nothing runs, which is most of the time.

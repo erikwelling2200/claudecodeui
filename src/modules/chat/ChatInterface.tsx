@@ -72,6 +72,8 @@ type ChatInterfaceProps = {
   promptJumpRequest?: { timestamp: string } | null;
   /** The side panel's slot for the running background tasks; null while the panel is closed, which keeps them above the transcript. */
   backgroundTasksSlot?: HTMLElement | null;
+  /** Whether the background tasks are drawn above the transcript while there is no slot; off on mobile, where they would cover it. */
+  showBackgroundTasksStrip?: boolean;
 };
 
 /**
@@ -101,6 +103,7 @@ function ChatInterface({
   onPromptBookendsChange,
   promptJumpRequest,
   backgroundTasksSlot = null,
+  showBackgroundTasksStrip = true,
 }: ChatInterfaceProps) {
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe } = useWebSocket();
@@ -618,6 +621,7 @@ function ChatInterface({
               loadEarlierMessages={loadEarlierMessages}
               revealMessage={revealMessage}
               backgroundTasksSlot={backgroundTasksSlot}
+              showBackgroundTasksStrip={showBackgroundTasksStrip}
               backgroundTasks={sessionActivity?.tasks}
               sendMessage={sendMessage}
               loadAllMessages={loadAllMessages}

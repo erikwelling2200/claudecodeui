@@ -248,6 +248,7 @@ function WorkspaceMain({
                   onPromptBookendsChange={setPromptBookends}
                   promptJumpRequest={promptJumpRequest}
                   backgroundTasksSlot={isSidePanelOpen ? backgroundTasksSlot : null}
+                  showBackgroundTasksStrip={!isMobile}
                 />
               </WorkspaceErrorBoundary>
               <ChatSidePanelHandle isOpen={isSidePanelOpen} isMobile={isMobile} onToggle={toggleSidePanel} />

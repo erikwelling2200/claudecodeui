@@ -31,6 +31,8 @@ import FileTreeDetailedColumns from '@/modules/file-tree/FileTreeDetailedColumns
 import FileTreeHeader from '@/modules/file-tree/FileTreeHeader';
 import FileTreeLoadingState from '@/modules/file-tree/FileTreeLoadingState';
 import FileTreeUploadProgress from '@/modules/file-tree/FileTreeUploadProgress';
+import { useCloseOnBack } from '@/shared/hooks/useCloseOnBack';
+import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
 import ImageViewer from '@/modules/file-tree/ImageViewer';
 
 
@@ -198,6 +200,16 @@ export default function FileTree({ selectedProject, sessionId = null, worktreeRe
     const { icon: Icon, color } = getFileIconData(filename);
     return <Icon className={cn(ICON_SIZE_CLASS, color)} />;
   }, []);
+
+  const { isMobile } = useDeviceSettings({ trackPWA: false });
+  useCloseOnBack({
+    stateKey: 'openTreeImage',
+    openCount: isMobile && selectedImage ? 1 : 0,
+    onBack: () => {
+      setSelectedImage(null);
+      return true;
+    },
+  });
 
   // Centralized click behavior keeps file actions identical across all presentation modes.
   const handleItemClick = useCallback(
