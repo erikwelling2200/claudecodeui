@@ -1,11 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 import { api } from '@/shared/api';
 import { ZoomableImage } from '@/shared/ui';
+import { useCloseOnBack } from '@/shared/hooks/useCloseOnBack';
+import { useDeviceSettings } from '@/shared/hooks/useDeviceSettings';
 import type { ChatImage } from '@/shared/types';
+
+const LIGHTBOX_STATE_KEY = 'openChatImage';
 
 type ChatMessageImagesProps = {
   images: ChatImage[];
@@ -86,35 +90,51 @@ function useChatImageSrc(image: ChatImage, projectId?: string | null): { src: st
 /**
  * Fullscreen image overlay in the claude.ai style: dark backdrop, centered
  * image that zooms on scroll and pans by dragging, closes on backdrop click,
- * close button, or Escape.
+ * close button, Escape, or the back button on mobile.
  *
  * Used by chat's ChatMessageImages and MarkdownImage to expand a
  * thumbnail to full size.
  */
 export function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   const { t } = useTranslation();
+  const { isMobile } = useDeviceSettings({ trackPWA: false });
+  useCloseOnBack({
+    stateKey: LIGHTBOX_STATE_KEY,
+    openCount: isMobile ? 1 : 0,
+    onBack: () => {
+      onClose();
+      return true;
+    },
+  });
+
+  // Closing unmounts the lightbox and its back-button hook with it, so its history entry is dropped here.
+  const close = useCallback(() => {
+    onClose();
+    if (window.history.state?.[LIGHTBOX_STATE_KEY]) window.history.back();
+  }, [onClose]);
+
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose();
+        close();
       }
     };
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [close]);
 
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={close}
       role="dialog"
       aria-modal="true"
       aria-label={alt}
     >
       <button
         type="button"
-        onClick={onClose}
+        onClick={close}
         aria-label={t('chat:misc.closeImagePreview')}
         className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
       >

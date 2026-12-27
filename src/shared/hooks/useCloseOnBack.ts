@@ -17,7 +17,7 @@ const pushDepth = (stateKey: string, depth: number) => window.history.pushState(
 /**
  * Makes the back button close an overlay instead of leaving the page. Every open item has a history entry of its
  * own, numbered in `history.state`, so the entries survive a reload along with the items.
- * Used by code-editor for the files open on mobile and by file-tree for its image viewer.
+ * Used by code-editor for the files open on mobile, by file-tree for its image viewer and by chat's image lightbox.
  */
 export function useCloseOnBack({ stateKey, openCount, onBack }: UseCloseOnBackOptions) {
   const latestRef = useRef({ openCount, onBack });
