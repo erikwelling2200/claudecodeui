@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 
 import { api, readApiJson } from '@/shared/api';
 
-export type ServerRestartStatus = 'idle' | 'updating' | 'updateFailed' | 'restarting' | 'failed';
+export type ServerRestartStatus = 'idle' | 'updating' | 'updateFailed' | 'updateUnavailable' | 'restarting' | 'failed';
 
 const HEALTH_POLL_INTERVAL_MS = 1000;
 // Startup after a restart includes a database open and plugin starts; well under this on every machine seen so far.
@@ -66,7 +66,13 @@ export function useServerRestart() {
     let previousStartedAt: string | null;
     try {
       previousStartedAt = await readServerStartedAt();
-      await readApiJson(await api.system.updateAndRestart());
+      const response = await api.system.updateAndRestart();
+      // A server started before the route existed answers with the app's HTML page instead of JSON.
+      if (!response.headers.get('content-type')?.includes('application/json')) {
+        setStatus('updateUnavailable');
+        return;
+      }
+      await readApiJson(response);
     } catch (error) {
       console.error('Server update failed:', error);
       setUpdateError(error instanceof Error ? error.message : String(error));

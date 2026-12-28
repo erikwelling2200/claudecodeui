@@ -45,10 +45,11 @@ export default function ServerRestartButton({ t, className }: ServerRestartButto
     );
   }
 
-  if (status === 'updateFailed') {
+  if (status === 'updateFailed' || status === 'updateUnavailable') {
     const message = updateError && updateError.length > MAX_ERROR_LENGTH ? `${updateError.slice(0, MAX_ERROR_LENGTH)}…` : updateError;
+    const text = status === 'updateUnavailable' ? t('server.updateUnavailable') : t('server.updateFailed', { message });
     return (
-      <Tooltip content={<span className="block max-w-xs whitespace-pre-wrap break-words">{t('server.updateFailed', { message })}</span>} position="top">
+      <Tooltip content={<span className="block max-w-xs whitespace-pre-wrap break-words">{text}</span>} position="top">
         <button
           type="button"
           className={cn('flex h-7 w-7 items-center justify-center rounded-lg text-amber-500 hover:bg-accent/60', className)}
