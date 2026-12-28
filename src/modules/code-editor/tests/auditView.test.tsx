@@ -170,3 +170,9 @@ test('a file that is no audit says why, and its text stays reachable', async () 
   fireEvent.click(screen.getByTitle('Show as text'));
   assert.equal((screen.getByTestId('editor') as HTMLTextAreaElement).value, disk);
 });
+
+test('a file that cannot be loaded shows the reason, not a JSON error', async () => {
+  disk = '// Error loading file: File not found\n// File: demo.audit';
+  render(<CodeEditor file={file} />);
+  await screen.findByText('Error loading file: File not found');
+});

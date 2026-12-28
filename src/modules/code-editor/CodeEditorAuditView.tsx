@@ -368,10 +368,12 @@ export default function CodeEditorAuditView({ content, filePath, hasUnsavedChang
   };
 
   if (!audit) {
+    // The document hook puts a failed load in the buffer as comment lines, its reason on the first.
+    const loadError = /^\/\/ (Error loading file: .*)/.exec(content)?.[1];
     return (
       <div className="h-full overflow-y-auto bg-background p-6 text-sm text-foreground">
         <p className="font-medium">{t('audit.invalid', 'This audit file cannot be read')}</p>
-        <p className="mt-1 text-muted-foreground">{parseError}</p>
+        <p className="mt-1 text-muted-foreground">{loadError ?? parseError}</p>
       </div>
     );
   }

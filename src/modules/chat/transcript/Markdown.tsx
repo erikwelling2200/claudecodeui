@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { Nodes, Root } from 'mdast';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
@@ -61,6 +61,11 @@ const decodeFileHref = (value: string): string => {
   );
 };
 
+// The default transform drops unknown protocols, and takes the `C:` of a link to `C:/dir/file` for one.
+const keepDrivePaths = (url: string, key: string): string => (
+  key === 'href' && /^[A-Za-z]:([\\/]|%5C)/i.test(url) ? url : defaultUrlTransform(url)
+);
+
 // A usable file path contains a separator or a filename with an extension.
 const looksLikeFilePath = (value?: string): value is string => {
   if (!value) {
@@ -79,7 +84,7 @@ const FILE_EXTENSIONS =
   'cs|ts|tsx|js|jsx|mjs|cjs|json|jsonc|md|mdx|txt|log|csv|yml|yaml|toml|ini|cfg|conf|env|xml|html|htm|css|scss|less|' +
   'py|go|rs|java|kt|kts|c|h|cc|cpp|hpp|m|mm|swift|dart|rb|php|lua|sql|sh|bash|zsh|ps1|psm1|bat|cmd|' +
   'vue|svelte|gradle|csproj|sln|props|targets|asmdef|asmref|unity|prefab|asset|mat|anim|controller|meta|shader|' +
-  'hlsl|cginc|compute|uss|uxml|inputactions|blend|fbx|png|jpg|jpeg|gif|svg|webp|pdf|lock';
+  'hlsl|cginc|compute|uss|uxml|inputactions|blend|fbx|png|jpg|jpeg|gif|svg|webp|pdf|lock|audit';
 const FILE_NAME_PATTERN = new RegExp(`(^|[\\\\/])[^\\\\/]+\\.(${FILE_EXTENSIONS})$`, 'i');
 // An absolute path is unambiguous enough that any extension counts, such as a task's `.output` file.
 const ANY_EXTENSION_PATTERN = /[\\/][^\\/]+\.[A-Za-z0-9]+$/;
@@ -530,7 +535,7 @@ function MarkdownBodyRenderer({ children, breaks = false }: Omit<MarkdownProps, 
   );
 
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components as any}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components as any} urlTransform={keepDrivePaths}>
       {content}
     </ReactMarkdown>
   );
