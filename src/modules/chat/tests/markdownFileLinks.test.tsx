@@ -43,6 +43,8 @@ test.each([
   ['/workspace/%ED%A0%80%20notes.md', '/workspace/%ED%A0%80 notes.md', null],
   ['/workspace/자료/%F0%9F%93%9D.md', '/workspace/자료/📝.md', null],
   ['/workspace/bad%E0%A4.md', '/workspace/bad%E0%A4.md', null],
+  ['C:/work/.audits/example.audit', 'C:/work/.audits/example.audit', null],
+  ['c:/work/My Notes/a.md:12', 'c:/work/My Notes/a.md', 12],
 ])('opens the local href %s as an exact filesystem path', (href, expected, line) => {
   const { getByRole } = render(<Markdown>{`[원장](<${href}>)`}</Markdown>);
   fireEvent.click(getByRole('link'));
@@ -76,4 +78,9 @@ test('external URLs keep their browser navigation and encoding', () => {
   assert.equal(fireEvent(link, click), true);
   assert.equal(openFileInEditor.mock.calls.length, 0);
   assert.equal(openDirectory.mock.calls.length, 0);
+});
+
+test('a script URL is still dropped', () => {
+  const { container } = render(<Markdown>{'[x](javascript:alert(1))'}</Markdown>);
+  assert.doesNotMatch(container.innerHTML, /javascript:/);
 });
