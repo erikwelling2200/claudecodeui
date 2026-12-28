@@ -31,7 +31,9 @@
     "previewMarkdown": "Preview markdown",
     "editMarkdown": "Edit markdown",
     "showCsvTable": "Show as table",
-    "showCsvText": "Show as text"
+    "showCsvText": "Show as text",
+    "showAudit": "Show as audit",
+    "showAuditText": "Show as text"
   },
   "footer": {
     "lines": "Lines:",
