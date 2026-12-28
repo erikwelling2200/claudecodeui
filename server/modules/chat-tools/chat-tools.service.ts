@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 import { appConfigDb, sessionDraftsDb, sessionsDb, userDb } from '@/modules/database/index.js';
 import { providerMcpService, providerRuntimeService, sessionPermissionModeService, sessionsService } from '@/modules/providers/index.js';
+import { dispatchQueuedMessages } from '@/modules/scheduled-messages/index.js';
 import { broadcastRemoteControl, broadcastSessionUpserted, chatRunRegistry, readStoredToolsSettings, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { ChatToolsAppendMode, ChatToolsSettings, LiveMcpServerStatus, LLMProvider, ProviderMcpServer } from '@/shared/types.js';
@@ -456,6 +457,38 @@ export const chatToolsService = {
       });
 
     return { sessionId: target.session_id, projectPath: target.project_path };
+  },
+
+  /**
+   * Sends a message the user wrote outside the composer (the audit view's questions and decisions) to a chat. It joins
+   * the chat's queue, so it starts at once when the chat is idle and otherwise goes when the running work is done.
+   */
+  async sendUserMessage(
+    userId: number,
+    input: { sessionId: string; content: string },
+    runtime: ProviderRuntimeGateway = providerRuntimeService,
+  ): Promise<{ sessionId: string }> {
+    const session = sessionsDb.getSessionById(input.sessionId);
+    if (!session) {
+      throw new AppError(`Session "${input.sessionId}" was not found.`, { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+    }
+    const provider = session.provider as LLMProvider;
+    const permissionMode = await sessionPermissionModeService.resolve(provider, session.session_id);
+    const toolsSettings = readStoredToolsSettings(userId, provider);
+    const options = {
+      ...(session.model ? { model: session.model } : {}),
+      ...(session.effort ? { effort: session.effort } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(toolsSettings ? { toolsSettings } : {}),
+    };
+    if (!sessionDraftsDb.appendQueuedMessage(userId, session.session_id, { content: input.content, options, attachments: [] })) {
+      throw new AppError('A slash command is queued for this chat, and this message cannot share a turn with it.', { code: 'QUEUE_OCCUPIED', statusCode: 409 });
+    }
+    // Resolves only when the whole turn is over, so it is not awaited.
+    void dispatchQueuedMessages(runtime, session.session_id).catch((error: unknown) => {
+      console.error(`[ChatTools] Sending a queued message to session ${session.session_id} failed:`, error instanceof Error ? error.message : error);
+    });
+    return { sessionId: session.session_id };
   },
 
   /**

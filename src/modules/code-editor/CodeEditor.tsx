@@ -4,7 +4,7 @@ import type { Extension } from '@codemirror/state';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Code2, Eye, Table } from 'lucide-react';
+import { ClipboardCheck, Code2, Eye, Table } from 'lucide-react';
 
 import { usePaletteOps } from '@/modules/command-palette';
 import { useTheme } from '@/shared/context/ThemeContext';
@@ -17,6 +17,7 @@ import { createCsharpSemanticExtension } from '@/modules/code-editor/utils/cshar
 import { getEditorStyles } from '@/modules/code-editor/utils/editorStyles';
 import { createEditorToolbarPanelExtension } from '@/modules/code-editor/utils/editorToolbarPanel';
 import { isCsvFileName } from '@/modules/code-editor/utils/csvDocument';
+import CodeEditorAuditView from '@/modules/code-editor/CodeEditorAuditView';
 import CodeEditorFooter from '@/modules/code-editor/CodeEditorFooter';
 import CodeEditorFrame from '@/modules/code-editor/CodeEditorFrame';
 import CodeEditorHeaderActions from '@/modules/code-editor/CodeEditorHeaderActions';
@@ -80,6 +81,10 @@ export default function CodeEditor({
   // CSV opens as a table, except when it was opened to show a diff, which only the text view can draw.
   const [csvTableView, setCsvTableView] = useState(() => isCsvFile && !file.diffInfo);
 
+  const isAuditFile = file.name.toLowerCase().endsWith('.audit');
+  // An audit opens as its findings with controls; off shows the JSON behind them.
+  const [auditView, setAuditView] = useState(() => isAuditFile && !file.diffInfo);
+
   // The code editor follows the app-wide theme; it has no theme of its own.
   const { isDarkMode } = useTheme();
   const editorDocument = useEditorDocument();
@@ -94,6 +99,7 @@ export default function CodeEditor({
   const {
     content,
     setContent,
+    updateContent,
     loading,
     saveError,
     isBinary,
@@ -193,11 +199,14 @@ export default function CodeEditor({
     [file, showDiff, t],
   );
 
+  const absolutePath = useMemo(() => {
+    const isAbsolutePath = /^([a-zA-Z]:[\\/]|[\\/])/.test(file.path);
+    return isAbsolutePath || !projectPath ? file.path : `${projectPath.replace(/[\\/]+$/, '')}/${file.path}`;
+  }, [file.path, projectPath]);
+
   // The Roslyn-backed layer for C#: semantic colors, F12 and Shift+F12. It needs an absolute path to find the solution.
   const csharpSemanticExtension = useMemo(() => {
     if (!onOpenLocation || !onLookup || !onCloseLookup || file.name.split('.').pop()?.toLowerCase() !== 'cs') return null;
-    const isAbsolutePath = /^([a-zA-Z]:[\\/]|[\\/])/.test(file.path);
-    const absolutePath = isAbsolutePath || !projectPath ? file.path : `${projectPath.replace(/[\\/]+$/, '')}/${file.path}`;
     return createCsharpSemanticExtension({
       filePath: absolutePath,
       onOpenLocation,
@@ -215,7 +224,7 @@ export default function CodeEditor({
         openSettings: t('csharp.openSettings', 'Install in Settings'),
       },
     });
-  }, [file.name, file.path, onCloseLookup, onLookup, onOpenLocation, paletteOps, projectPath, t]);
+  }, [absolutePath, file.name, onCloseLookup, onLookup, onOpenLocation, paletteOps, t]);
 
   const extensions = useMemo(() => {
     const allExtensions: Extension[] = [
@@ -349,6 +358,16 @@ export default function CodeEditor({
               {csvTableView ? <Code2 className="h-4 w-4" /> : <Table className="h-4 w-4" />}
             </button>
           )}
+          {isAuditFile && (
+            <button
+              type="button"
+              onClick={() => setAuditView((previous) => !previous)}
+              className={auditView ? headerButtonActiveClassName : headerButtonClassName}
+              title={auditView ? t('actions.showAuditText', 'Show as text') : t('actions.showAudit', 'Show as audit')}
+            >
+              {auditView ? <Code2 className="h-4 w-4" /> : <ClipboardCheck className="h-4 w-4" />}
+            </button>
+          )}
           {isHtmlPreviewFile && (
             <button type="button" onClick={openHtmlPreview} className={headerButtonClassName} title={t('actions.previewHtml', 'Open HTML preview in new tab')}>
               <Eye className="h-4 w-4" />
@@ -363,19 +382,29 @@ export default function CodeEditor({
         )}
 
         <div className="min-h-0 flex-1 overflow-hidden">
-          <CodeEditorSurface
-            content={content}
-            onChange={setContent}
-            markdownPreview={markdownPreview}
-            isMarkdownFile={isMarkdownFile}
-            csvTableView={csvTableView && isCsvFile}
-            fileName={file.name}
-            isDarkMode={isDarkMode}
-            fontSize={fontSize}
-            showLineNumbers={showLineNumbers}
-            extensions={extensions}
-            gotoTarget={gotoTarget}
-          />
+          {isAuditFile && auditView ? (
+            <CodeEditorAuditView
+              content={content}
+              filePath={absolutePath}
+              hasUnsavedChanges={hasUnsavedChanges}
+              updateContent={updateContent}
+              onOpenLocation={onOpenLocation}
+            />
+          ) : (
+            <CodeEditorSurface
+              content={content}
+              onChange={setContent}
+              markdownPreview={markdownPreview}
+              isMarkdownFile={isMarkdownFile}
+              csvTableView={csvTableView && isCsvFile}
+              fileName={file.name}
+              isDarkMode={isDarkMode}
+              fontSize={fontSize}
+              showLineNumbers={showLineNumbers}
+              extensions={extensions}
+              gotoTarget={gotoTarget}
+            />
+          )}
         </div>
 
         {lookupPanel}

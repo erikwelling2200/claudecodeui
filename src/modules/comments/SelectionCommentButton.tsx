@@ -9,7 +9,7 @@ import type { CommentAnchor } from '@/shared/types';
 
 type SelectionCommentButtonProps = {
   containerRef: RefObject<HTMLElement | null>;
-  onCreate: (anchor: CommentAnchor, body: string) => Promise<void>;
+  onCreate: (anchor: CommentAnchor, body: string) => Promise<unknown>;
 };
 
 type Draft = { range: Range; anchor: CommentAnchor | null };

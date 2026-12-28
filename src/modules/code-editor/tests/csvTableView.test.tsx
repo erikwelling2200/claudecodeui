@@ -14,6 +14,9 @@ vi.mock('@/shared/api', () => ({
   readApiJson: async (response: { json: () => Promise<unknown> }) => response.json(),
 }));
 
+// Its real module loads the app's translations, and these tests look elements up by translation key.
+vi.mock('@/shared/context/WebSocketContext', () => ({ useWebSocket: () => ({ subscribe: () => () => undefined }) }));
+
 vi.mock('@/shared/context/ThemeContext', () => ({
   useTheme: () => ({ isDarkMode: false, toggleDarkMode: () => undefined }),
 }));

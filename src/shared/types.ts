@@ -1016,6 +1016,40 @@ export type CodeEditorFile = {
   [key: string]: unknown;
 };
 
+/** What the user wants done with an audit finding; null while they still have to look at it. */
+export type AuditDecision = 'skip' | 'fix' | 'comment' | null;
+
+/** One finding of a `.audit` file. All prose is markdown. The user owns `decision`, `comment` and `sent`; the agent owns the rest. */
+export type AuditFinding = {
+  id: string;
+  severity: string;
+  title: string;
+  // `file` is relative to the audit's `repo`, or absolute.
+  locations?: Array<{ file: string; line?: number; symbol?: string }>;
+  summary?: string;
+  changes?: string[];
+  problems?: string[];
+  steps?: string[];
+  note?: string | null;
+  decision?: AuditDecision;
+  comment?: string;
+  // The decision and comment as last sent to the chat, to tell which findings still have something to send.
+  sent?: { decision: AuditDecision; comment: string } | null;
+};
+
+/** The JSON of a `.audit` file, written by the audit-merge-request skill and shown by the code editor's audit view. */
+export type AuditDocument = {
+  version: number;
+  title: string;
+  // The chat that wrote the audit; questions and decisions are sent to it.
+  sessionId?: string;
+  repo?: string;
+  scope?: string;
+  summary?: string;
+  integrity?: string;
+  findings: AuditFinding[];
+};
+
 /** One request to reveal a line in the editor. The editor tab state builds a new object per request so the surface can tell a fresh request apart from a re-render, and jump only once per request. */
 export type CodeEditorGotoTarget = {
   // 1-based, clamped to the document by the editor surface.
@@ -2268,7 +2302,7 @@ export type CommentMessage = {
   createdAt: string;
 };
 
-/** A review thread on a document: 'plan' (keyed by session id) or 'file' (keyed by absolute path). */
+/** A review thread on a document: 'plan' (keyed by session id), 'file' (keyed by absolute path) or 'audit' (one finding, keyed by the audit file's path and the finding id). */
 export type CommentThread = {
   id: number;
   targetKind: string;
