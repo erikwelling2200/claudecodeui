@@ -15,7 +15,6 @@ import {
 import { parseToolPayload } from '@/modules/chat/utils/messageTransforms';
 import { parseWorkflowMeta } from '@/modules/chat/utils/workflowScriptMeta';
 import { useOpenSubagent } from '@/modules/chat/context/SubagentViewerContext';
-import { findSubagentRow } from '@/modules/chat/utils/subagentTranscript';
 import { cn } from '@/shared/utils';
 
 type BackgroundTasksStripProps = {
@@ -69,10 +68,10 @@ function describeTask(message: ChatMessage, t: TFunction) {
     : message.subagent?.description || live?.description || '';
   const kind = message.toolName === 'Workflow'
     ? t('workflow.title', 'Workflow')
-    : message.toolName === 'Bash'
-      ? t('workflow.backgroundCommand', 'Command')
-      : message.toolName === 'Monitor'
-        ? t('workflow.backgroundMonitor', 'Monitor')
+    : message.toolName === 'Monitor'
+      ? t('workflow.backgroundMonitor', 'Monitor')
+      : message.toolName === 'Bash' || live?.taskType === 'local_bash'
+        ? t('workflow.backgroundCommand', 'Command')
         : t('workflow.backgroundAgent', 'Agent');
 
   // A workflow reports on each agent it spawned — "2/6 agents · audit:sidebar"
@@ -106,8 +105,8 @@ function describeTask(message: ChatMessage, t: TFunction) {
  * Rendered by chat's ChatMessagesPane, in the side panel beside the chat or,
  * while that is closed on desktop, above the transcript: one entry per background task —
  * workflow, agent or command — that is still running, stoppable from its ✕.
- * An agent opens its transcript when clicked; anything else scrolls to its
- * card. Renders nothing while nothing runs, which is most of the time.
+ * An agent opens its transcript when clicked and leaves the chat where it is;
+ * anything else scrolls to its card. Renders nothing while nothing runs, which is most of the time.
  */
 export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, sendMessage, onReveal, onLoadAll }: BackgroundTasksStripProps) => {
   const { t } = useTranslation();
@@ -141,14 +140,14 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
       {running.map((message) => {
         const { kind, name, progress } = describeTask(message, t);
         const taskId = readBackgroundTaskId(message);
-        // A SendMessage that resumed an agent carries the agent's id, so it leads to the agent's own row too.
-        const agentRow = findSubagentRow(messages, { toolId: message.toolId, taskId });
+        // A SendMessage that resumed an agent carries the agent's id, which finds the agent whether or not its launch row is loaded.
+        const isAgent = message.isSubagentContainer || message.toolName === 'SendMessage' || message.taskStatus?.taskType === 'local_agent';
         const title = [kind, name, progress].filter(Boolean).join(' · ');
         return (
           <span key={message.toolId} className={itemClass}>
             <button
               type="button"
-              onClick={() => (agentRow && openSubagent ? openSubagent({ toolId: agentRow.toolId }) : onReveal(message))}
+              onClick={() => (isAgent && openSubagent ? openSubagent({ toolId: message.toolId, taskId }) : onReveal(message))}
               title={title}
               className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
             >
@@ -178,7 +177,6 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
             ? t('workflow.backgroundCommand', 'Command')
             : t('workflow.backgroundAgent', 'Agent');
         const name = task.workflowName ?? task.description;
-        const agentRow = findSubagentRow(messages, { toolId: task.toolUseId, taskId: task.taskId });
         const label = (
           <>
             <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-purple-500 dark:bg-purple-400" />
@@ -188,10 +186,10 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
         );
         return (
           <span key={task.taskId} className={itemClass}>
-            {agentRow && openSubagent ? (
+            {task.taskType === 'local_agent' && openSubagent ? (
               <button
                 type="button"
-                onClick={() => openSubagent({ toolId: agentRow.toolId })}
+                onClick={() => openSubagent({ toolId: task.toolUseId, taskId: task.taskId })}
                 title={[kind, name].filter(Boolean).join(' · ')}
                 className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
               >
@@ -209,11 +207,7 @@ export const BackgroundTasksStrip = memo(({ layout, messages, tasks, sessionId, 
             ) : (
               <button
                 type="button"
-                // The modal opens as soon as the loaded history holds the agent's row.
-                onClick={() => {
-                  if (task.taskType === 'local_agent' && openSubagent) openSubagent({ toolId: task.toolUseId, taskId: task.taskId });
-                  onLoadAll();
-                }}
+                onClick={onLoadAll}
                 title={`${[kind, name].filter(Boolean).join(' · ')} · ${t('workflow.taskRowNotLoaded', 'Launched earlier in this conversation; click to load it')}`}
                 className={cn(labelClass, 'text-left hover:bg-muted hover:text-foreground')}
               >

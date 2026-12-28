@@ -97,6 +97,18 @@ const parseWorkflowAgentId = (value: unknown): string => {
   return agentId;
 };
 
+const parseSubagentId = (value: unknown): string => {
+  const agentId = readPathParam(value, 'agentId');
+  // The id names a file, so nothing that could leave the directory gets through.
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) {
+    throw new AppError('Invalid agent id.', {
+      code: 'INVALID_SUBAGENT_ID',
+      statusCode: 400,
+    });
+  }
+  return agentId;
+};
+
 const readOptionalQueryString = (value: unknown): string | undefined => {
   if (typeof value !== 'string') {
     return undefined;
@@ -1219,6 +1231,17 @@ router.get(
     const runId = parseWorkflowRunId(req.params.runId);
     const agentId = parseWorkflowAgentId(req.params.agentId);
     const result = await sessionsService.readWorkflowAgentActivity(sessionId, runId, agentId);
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
+/** One spawned agent's run, read by its id so opening it never loads the session's own history. */
+router.get(
+  '/sessions/:sessionId/subagents/:agentId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const agentId = parseSubagentId(req.params.agentId);
+    const result = await sessionsService.readSubagentTranscript(sessionId, agentId);
     res.json(createApiSuccessResponse(result));
   }),
 );

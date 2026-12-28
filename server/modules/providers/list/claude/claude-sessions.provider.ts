@@ -13,6 +13,7 @@ import type {
   SubagentActivity,
   SubagentInfo,
   TaskUsage,
+  SubagentTranscript,
   WorkflowAgentActivity,
   WorkflowAgentInfo,
   WorkflowAgentProgress,
@@ -98,7 +99,23 @@ type ClaudeSubagentTranscript = {
   model?: string;
   /** When the agent's first row was written: the moment it was spawned. */
   startedAt?: string;
+  /** The task the agent was launched with. */
+  prompt?: string;
 };
+
+/** The text of a user row someone wrote, or an empty string for tool results and rows the CLI injected. */
+function readSubagentPromptText(entry: AnyRecord): string {
+  if (entry.message?.role !== 'user' || entry.isMeta) {
+    return '';
+  }
+  const { content } = entry.message;
+  if (typeof content === 'string') {
+    return content.trim();
+  }
+  return Array.isArray(content)
+    ? content.filter((part: AnyRecord) => part?.type === 'text').map((part: AnyRecord) => String(part.text ?? '')).join('\n\n').trim()
+    : '';
+}
 
 /**
  * Flattens one subagent transcript into the shared activity timeline.
@@ -132,6 +149,9 @@ async function readClaudeSubagentTranscript(filePath: string): Promise<ClaudeSub
         const timestamp = typeof entry.timestamp === 'string' ? entry.timestamp : undefined;
         if (timestamp && !transcript.startedAt) {
           transcript.startedAt = timestamp;
+        }
+        if (!transcript.prompt) {
+          transcript.prompt = readSubagentPromptText(entry) || undefined;
         }
 
         if (entry.message?.role === 'assistant' && Array.isArray(entry.message?.content)) {
@@ -223,6 +243,8 @@ type ClaudeSubagentSummary = {
   activity: SubagentActivity[];
   activityCount: number;
   model?: string;
+  startedAt?: string;
+  prompt?: string;
 };
 
 const MAX_CACHED_SUBAGENT_SUMMARIES = 4096;
@@ -245,6 +267,8 @@ async function readClaudeSubagentSummary(transcriptPath: string): Promise<Claude
     activity: transcript.activity.slice(-MAX_TRANSMITTED_SUBAGENT_ACTIVITIES).map(truncateSubagentActivity),
     activityCount: transcript.activity.length,
     model: transcript.model,
+    startedAt: transcript.startedAt,
+    prompt: transcript.prompt,
   };
   if (stat) {
     subagentSummaryCache.delete(transcriptPath);
@@ -1940,6 +1964,33 @@ export class ClaudeSessionsProvider implements IProviderSessions {
         .slice(-MAX_TRANSMITTED_SUBAGENT_ACTIVITIES)
         .map(truncateSubagentActivity),
       activityCount: transcript.activity.length,
+    };
+  }
+
+  /** Reads one agent's run from its own transcript file, which needs nothing of the session's. */
+  async readSubagentTranscript(sessionId: string, agentId: string): Promise<SubagentTranscript | null> {
+    const session = sessionsDb.getSessionById(sessionId);
+    if (!session?.jsonl_path || !session.provider_session_id) {
+      return null;
+    }
+    const located = await findClaudeSubagentTranscript(path.dirname(session.jsonl_path), session.provider_session_id, agentId);
+    if (!located) {
+      return null;
+    }
+
+    const [summary, meta] = await Promise.all([
+      readClaudeSubagentSummary(located.transcriptPath),
+      readClaudeSubagentMeta(located.metaPath),
+    ]);
+    return {
+      id: agentId,
+      type: meta.agentType,
+      description: meta.description,
+      model: summary.model,
+      prompt: summary.prompt,
+      startedAt: summary.startedAt,
+      activity: summary.activity,
+      activityCount: summary.activityCount,
     };
   }
 

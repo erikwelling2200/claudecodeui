@@ -1,0 +1,53 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+
+import { useUnloadedSubagentRow } from '@/modules/chat/hooks/useUnloadedSubagentRow';
+import { buildSubagentTranscript, readLatestSubagentStatus } from '@/modules/chat/utils/subagentTranscript';
+import { api } from '@/shared/api';
+
+const answer = (steps: string[]) => new Response(JSON.stringify({
+  success: true,
+  data: {
+    id: 'agent-7', type: 'general-purpose', description: 'Fix prone', prompt: 'Fix the prone animation.', startedAt: '2026-12-27T09:27:00.000Z',
+    activity: steps.map((content) => ({ kind: 'text', content })), activityCount: steps.length,
+  },
+}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+describe('useUnloadedSubagentRow', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('reads a running agent again until it stops, with one last read at the end', async () => {
+    const read = vi.spyOn(api, 'subagentTranscript').mockImplementation(async () => answer(Array.from({ length: read.mock.calls.length }, (_, i) => `step ${i + 1}`)));
+    const { result, rerender } = renderHook(({ running }) => useUnloadedSubagentRow('session-1', 'agent-7', running), { initialProps: { running: true } });
+    expect(result.current).toEqual({ row: null, error: null });
+
+    await flush();
+    expect(buildSubagentTranscript(result.current.row!).map((row) => row.content)).toEqual(['Fix the prone animation.', 'step 1']);
+    expect(readLatestSubagentStatus(result.current.row!, [], new Set(['agent-7']))).toBe('running');
+    await flush(3_000);
+    expect(result.current.row?.subagentActivity).toHaveLength(2);
+
+    rerender({ running: false });
+    await flush();
+    await flush(30_000);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('says why there is nothing to show, and never shows one agent as another', async () => {
+    const read = vi.spyOn(api, 'subagentTranscript').mockImplementation(async () => answer(['step']));
+    const { result, rerender } = renderHook(({ id }: { id: string | null }) => useUnloadedSubagentRow('session-1', id, false), { initialProps: { id: 'agent-7' as string | null } });
+    await flush();
+    expect(result.current.row).not.toBeNull();
+
+    read.mockRejectedValue(new Error('gone'));
+    rerender({ id: 'agent-8' });
+    expect(result.current.row).toBeNull();
+    await flush();
+    expect(result.current).toEqual({ row: null, error: 'gone' });
+    rerender({ id: null });
+    expect(result.current).toEqual({ row: null, error: null });
+  });
+});

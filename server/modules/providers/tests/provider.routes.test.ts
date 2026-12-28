@@ -12,7 +12,7 @@ import { closeConnection, initializeDatabase, sessionsDb } from '@/modules/datab
 import providerRouter from '@/modules/providers/provider.routes.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import type { IProvider } from '@/shared/interfaces.js';
-import type { BackgroundTaskSummary, WorkflowAgentActivity } from '@/shared/types.js';
+import type { BackgroundTaskSummary, SubagentTranscript, WorkflowAgentActivity } from '@/shared/types.js';
 import { AppError, IS_PLATFORM } from '@/shared/utils.js';
 
 async function withProviderServer(
@@ -551,6 +551,45 @@ async function writeWorkflowRun(projectDirectory: string): Promise<string> {
 
   return sessionPath;
 }
+
+test('the subagent route reads an agent\'s run from its own transcript', async () => {
+  await withProviderServer(async (baseUrl, workspacePath) => {
+    const sessionPath = await writeWorkflowRun(workspacePath);
+    const subagentsDir = path.join(path.dirname(sessionPath), WORKFLOW_SESSION_ID, 'subagents');
+    const agentId = 'a14862d2b8db2a19d';
+    const rows = [
+      { isSidechain: true, agentId, type: 'user', isMeta: true, uuid: 'u0', timestamp: '2026-12-27T09:26:00.000Z', message: { role: 'user', content: 'Injected context' } },
+      { isSidechain: true, agentId, type: 'user', uuid: 'u1', timestamp: '2026-12-27T09:27:00.000Z', message: { role: 'user', content: 'Fix the prone animation.' } },
+      { isSidechain: true, agentId, type: 'assistant', uuid: 'a1', timestamp: '2026-12-27T09:28:00.000Z', message: { role: 'assistant', model: 'claude-opus-4-1', content: [{ type: 'text', text: 'Reading the rig.' }] } },
+      { isSidechain: true, agentId, type: 'user', uuid: 'u2', timestamp: '2026-12-28T09:27:00.000Z', message: { role: 'user', content: 'A later message.' } },
+    ];
+    await writeFile(path.join(subagentsDir, `agent-${agentId}.jsonl`), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
+    await writeFile(path.join(subagentsDir, `agent-${agentId}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Fix prone' }), 'utf8');
+    const now = new Date().toISOString();
+    sessionsDb.createSession(WORKFLOW_SESSION_ID, 'claude', workspacePath, 'Workflow session', now, now, sessionPath);
+
+    const read = async (id: string) => {
+      const response = await fetch(`${baseUrl}/api/providers/sessions/${WORKFLOW_SESSION_ID}/subagents/${id}`);
+      return { status: response.status, body: await response.json() as { data?: SubagentTranscript; error?: { code: string } } };
+    };
+    const found = await read(agentId);
+    assert.equal(found.status, 200);
+    assert.deepEqual(found.body.data, {
+      id: agentId,
+      type: 'general-purpose',
+      description: 'Fix prone',
+      model: 'claude-opus-4-1',
+      prompt: 'Fix the prone animation.',
+      startedAt: '2026-12-27T09:26:00.000Z',
+      activity: [{ kind: 'text', content: 'Reading the rig.', timestamp: '2026-12-27T09:28:00.000Z' }],
+      activityCount: 1,
+    });
+    assert.equal((await read('a0000000000000000')).body.error?.code, 'SUBAGENT_NOT_FOUND');
+    const escaping = await read('..%2Fagent');
+    assert.equal(escaping.status, 400);
+    assert.equal(escaping.body.error?.code, 'INVALID_SUBAGENT_ID');
+  });
+});
 
 test('the workflow agent route reads an agent\'s timeline and status from its run directory', async () => {
   await withProviderServer(async (baseUrl, workspacePath) => {

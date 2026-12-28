@@ -80,9 +80,16 @@ export function findSubagentRow(messages: ChatMessage[], target: SubagentTarget)
  */
 export function readLatestSubagentStatus(agentRow: ChatMessage, messages: ChatMessage[], runningTaskIds: ReadonlySet<string>): BackgroundTaskStatus {
   const taskId = readBackgroundTaskId(agentRow);
-  if (!taskId) {
-    return readSubagentStatus(agentRow);
-  }
+  return (taskId && readAgentTaskStatus(taskId, messages, runningTaskIds, agentRow)) || readSubagentStatus(agentRow);
+}
+
+/** What the session's tasks, else its newest row addressed to the agent, say about an agent; undefined when neither does. */
+export function readAgentTaskStatus(
+  taskId: string,
+  messages: ChatMessage[],
+  runningTaskIds: ReadonlySet<string>,
+  agentRow?: ChatMessage,
+): BackgroundTaskStatus | undefined {
   if (runningTaskIds.has(taskId)) {
     return 'running';
   }
@@ -96,7 +103,7 @@ export function readLatestSubagentStatus(agentRow: ChatMessage, messages: ChatMe
       return status;
     }
   }
-  return readSubagentStatus(agentRow);
+  return undefined;
 }
 
 /**

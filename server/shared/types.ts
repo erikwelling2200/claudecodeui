@@ -604,6 +604,26 @@ export type WorkflowAgentActivity = {
 };
 
 /**
+ * One agent's run, read on demand from the agent's own transcript by its id.
+ * It carries no status: the transcript cannot say whether the agent is done,
+ * so the caller takes that from the session's background tasks.
+ *
+ * `activity` is capped for transport like a subagent's `subagentTools`;
+ * `activityCount` is the full length.
+ */
+export type SubagentTranscript = {
+  id: string;
+  type?: string;
+  description?: string;
+  model?: string;
+  /** The task the agent was launched with. */
+  prompt?: string;
+  startedAt?: string;
+  activity: SubagentActivity[];
+  activityCount: number;
+};
+
+/**
  * One agent a workflow run spawned, as its journal records it.
  *
  * `label` and `phase` are whatever the script passed when it spawned the

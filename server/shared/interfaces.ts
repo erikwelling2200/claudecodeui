@@ -24,6 +24,7 @@ import type {
   ProviderRuntimePermissionGateway,
   ProviderRuntimeWriter,
   UpsertProviderMcpServerInput,
+  SubagentTranscript,
   WorkflowAgentActivity,
 } from '@/shared/types.js';
 
@@ -361,6 +362,14 @@ export interface IProviderSessions {
     runId: string,
     agentId: string,
   ): Promise<WorkflowAgentActivity | null>;
+
+  /**
+   * Reads one agent the session spawned by the agent's own id, without reading
+   * the session's history. Returns `null` when the agent left no transcript.
+   *
+   * Implemented only by providers that keep a transcript file per agent.
+   */
+  readSubagentTranscript?(sessionId: string, agentId: string): Promise<SubagentTranscript | null>;
 }
 
 // ---------------------------

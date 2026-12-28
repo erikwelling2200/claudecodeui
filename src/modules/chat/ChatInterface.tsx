@@ -44,7 +44,8 @@ import ChatFindBar from '@/modules/chat/transcript/ChatFindBar';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
 import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
 import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
-import { findSubagentRow, readLatestSubagentStatus, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
+import { useUnloadedSubagentRow } from '@/modules/chat/hooks/useUnloadedSubagentRow';
+import { findSubagentRow, readAgentTaskStatus, readLatestSubagentStatus, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
 
 type ChatInterfaceProps = {
   isActive: boolean;
@@ -514,14 +515,22 @@ function ChatInterface({
   // overlapping the last message.
   const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt });
 
-  // The agent whose transcript modal is open. Its row is looked up on every render so a running agent's steps stream into the modal.
-  const [openSubagentTarget, setOpenSubagentTarget] = useState<SubagentTarget | null>(null);
-  const closeSubagent = useCallback(() => setOpenSubagentTarget(null), []);
+  // The agent whose transcript modal is open, and the session it belongs to, so switching chats closes it. Its row is
+  // looked up on every render so a running agent's steps stream into the modal.
+  const subagentSessionId = currentSessionId || selectedSession?.id || null;
+  const [openedSubagent, setOpenedSubagent] = useState<{ sessionId: string | null; target: SubagentTarget } | null>(null);
+  const openSubagent = useCallback((target: SubagentTarget) => setOpenedSubagent({ sessionId: subagentSessionId, target }), [subagentSessionId]);
+  const closeSubagent = useCallback(() => setOpenedSubagent(null), []);
+  const openSubagentTarget = openedSubagent?.sessionId === subagentSessionId ? openedSubagent.target : null;
   const runningTaskIds = useMemo(() => new Set((sessionActivity?.tasks ?? []).map((task) => task.taskId)), [sessionActivity?.tasks]);
-  const openSubagentRow = openSubagentTarget ? findSubagentRow(chatMessages, openSubagentTarget) : null;
+  const loadedSubagentRow = openSubagentTarget ? findSubagentRow(chatMessages, openSubagentTarget) : null;
+  const unloadedAgentId = loadedSubagentRow ? null : openSubagentTarget?.taskId ?? null;
+  const isUnloadedAgentRunning = unloadedAgentId !== null && readAgentTaskStatus(unloadedAgentId, chatMessages, runningTaskIds) === 'running';
+  const unloadedSubagent = useUnloadedSubagentRow(subagentSessionId, unloadedAgentId, isUnloadedAgentRunning);
+  const openSubagentRow = loadedSubagentRow ?? unloadedSubagent.row;
   const subagentView = openSubagentRow
     ? { row: openSubagentRow, status: readLatestSubagentStatus(openSubagentRow, chatMessages, runningTaskIds) }
-    : null;
+    : unloadedAgentId ? { row: null, error: unloadedSubagent.error } : null;
 
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
@@ -561,7 +570,7 @@ function ChatInterface({
 
   return (
     <PermissionContext.Provider value={permissionContextValue}>
-    <SubagentViewerContext.Provider value={setOpenSubagentTarget}>
+    <SubagentViewerContext.Provider value={openSubagent}>
       <div ref={chatRootRef} className="flex h-full min-h-0 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
         {chatFind.isOpen && (

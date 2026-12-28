@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Bot, X } from 'lucide-react';
 
 import type { BackgroundTaskStatus, ChatMessage, DiffLine, LLMProvider, Project } from '@/shared/types';
@@ -16,9 +17,10 @@ import ToolGroupContainer from '@/modules/chat/transcript/ToolGroupContainer';
 type SubagentTranscriptModalProps = {
   /**
    * The tool call that spawned the agent, read fresh from the chat on every render so a running agent's steps stream in,
-   * and the status of the agent's latest run, which for a resumed agent is not on that row. Null closes the modal.
+   * and the status of the agent's latest run, which for a resumed agent is not on that row. A null row is still being
+   * read, or could not be when `error` says why. Null closes the modal.
    */
-  view: { row: ChatMessage; status: BackgroundTaskStatus } | null;
+  view: { row: ChatMessage; status: BackgroundTaskStatus } | { row: null; error: string | null } | null;
   onClose: () => void;
   createDiff: (oldStr: string, newStr: string) => DiffLine[];
   onFileOpen?: (filePath: string, diffInfo?: unknown) => void;
@@ -43,10 +45,29 @@ const getRowKey = (message: ChatMessage): string => getIntrinsicMessageKey(messa
  * same row components as the chat itself, in a modal.
  */
 function SubagentTranscriptModal({ view, onClose, ...rest }: SubagentTranscriptModalProps) {
+  const { t } = useTranslation();
   return (
     <Dialog open={view !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[min(92dvh,56rem)] w-[calc(100vw-1rem)] max-w-5xl flex-col overflow-hidden rounded-2xl border-border/80 bg-background p-0 shadow-2xl sm:w-[min(94vw,64rem)]">
-        {view && <SubagentTranscript row={view.row} status={view.status} onClose={onClose} {...rest} />}
+        {view?.row === null && (
+          <>
+            <DialogTitle>{t('workflow.backgroundAgent', 'Agent')}</DialogTitle>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="absolute right-4 top-3 flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+              {view.error
+                ? t('workflow.agentTimelineUnavailable', 'Steps unavailable: {{reason}}', { reason: view.error })
+                : t('workflow.agentTimelineLoading', 'Reading the agent\'s steps…')}
+            </div>
+          </>
+        )}
+        {view?.row && <SubagentTranscript row={view.row} status={view.status} onClose={onClose} {...rest} />}
       </DialogContent>
     </Dialog>
   );

@@ -16,6 +16,7 @@ import type {
   LiveTurnTerms,
   LLMProvider,
   NormalizedMessage,
+  SubagentTranscript,
   WorkflowAgentActivity,
 } from '@/shared/types.js';
 import { AppError, sliceTailPage } from '@/shared/utils.js';
@@ -751,6 +752,28 @@ export const sessionsService = {
     }
 
     return activity;
+  },
+
+  /** Reads one agent's run by the agent's id, for a transcript whose launch row the client has not loaded. */
+  async readSubagentTranscript(sessionId: string, agentId: string): Promise<SubagentTranscript> {
+    const session = sessionsDb.getSessionById(sessionId);
+    if (!session) {
+      throw new AppError(`Session "${sessionId}" was not found.`, {
+        code: 'SESSION_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+
+    const sessions = providerRegistry.resolveProvider(session.provider as LLMProvider).sessions;
+    const transcript = await sessions.readSubagentTranscript?.(sessionId, agentId);
+    if (!transcript) {
+      throw new AppError(`Agent "${agentId}" was not found.`, {
+        code: 'SUBAGENT_NOT_FOUND',
+        statusCode: 404,
+      });
+    }
+
+    return transcript;
   },
 
   /**

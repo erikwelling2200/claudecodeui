@@ -96,8 +96,41 @@ describe('the subagent transcript', () => {
       </SubagentViewerContext.Provider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /Running git status/ }));
-    expect(open).toHaveBeenCalledWith({ toolId: 'toolu_agent_1' });
+    const target = open.mock.calls[0]?.[0];
+    expect(findSubagentRow([agent, resume], target)).toBe(agent);
     expect(onReveal).not.toHaveBeenCalled();
+  });
+
+  it('opens a resumed agent whose launch row is not loaded, without touching the chat', () => {
+    const open = vi.fn();
+    const onReveal = vi.fn();
+    const onLoadAll = vi.fn();
+    const resume: ChatMessage = {
+      type: 'assistant', content: '', timestamp: '2026-12-21T10:05:00.000Z', isToolUse: true,
+      toolName: 'SendMessage', toolId: 'toolu_send_1',
+      taskStatus: { status: 'running', taskId: 'agent-7', taskType: 'local_agent', description: 'Running git status' },
+    };
+    render(
+      <SubagentViewerContext.Provider value={open}>
+        <BackgroundTasksStrip
+          layout="panel"
+          sessionId={null}
+          sendMessage={() => {}}
+          onReveal={onReveal}
+          onLoadAll={onLoadAll}
+          messages={[resume]}
+          tasks={[{ taskId: 'agent-8', toolUseId: 'toolu_unloaded', taskType: 'local_agent', description: 'Audit the docs', startedAt: 1 }]}
+        />
+      </SubagentViewerContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Running git status/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Audit the docs/ }));
+    expect(open.mock.calls).toEqual([
+      [{ toolId: 'toolu_send_1', taskId: 'agent-7' }],
+      [{ toolId: 'toolu_unloaded', taskId: 'agent-8' }],
+    ]);
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(onLoadAll).not.toHaveBeenCalled();
   });
 
   it('finds the agent by its own id when the entry names the SendMessage call that resumed it', () => {
