@@ -448,7 +448,7 @@ test('a skill file outside the project is saved when the skill-file policy allow
 
     const service = createFileTreeService({
       ...createRealFileSystemDependencies(projectRoot),
-      skillFiles: { resolveEditablePath: async (targetPath) => (targetPath === skillPath ? skillPath : null) },
+      editableFiles: { resolveEditablePath: async (targetPath) => (targetPath === skillPath ? skillPath : null) },
     });
 
     await service.saveTextFile('project-1', skillPath, 'new');
