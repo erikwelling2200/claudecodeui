@@ -163,7 +163,8 @@
     "update": "Update and restart",
     "updating": "Updating the server",
     "updateFailed": "Update failed, server still running:\n{{message}}",
-    "updateFailedLabel": "Update failed. Click to dismiss."
+    "updateFailedLabel": "Update failed. Click to dismiss.",
+    "updateUnavailable": "This server process predates the update option. Restart it once, then update."
   },
   "search": {
     "modeProjects": "Projects",

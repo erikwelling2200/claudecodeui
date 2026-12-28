@@ -10,6 +10,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 const restartCalls: number[] = [];
 const updateCalls: number[] = [];
 let updateFails = false;
+let updateRouteMissing = false;
 let healthStartedAt = '2026-11-19T10:00:00.000Z';
 let healthDown = false;
 
@@ -28,6 +29,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
         },
         updateAndRestart: async () => {
           updateCalls.push(Date.now());
+          if (updateRouteMissing) return new Response('<!DOCTYPE html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
           const body = updateFails
             ? { success: false, step: 'merge', error: 'fatal: Not possible to fast-forward, aborting.' }
             : { success: true, previousHead: 'a', head: 'b', commits: 1, installed: false, built: true };
@@ -49,6 +51,7 @@ beforeEach(() => {
   restartCalls.length = 0;
   updateCalls.length = 0;
   updateFails = false;
+  updateRouteMissing = false;
   healthDown = false;
   vi.stubGlobal('fetch', async (url: string) => {
     if (url !== '/health') throw new Error(`unexpected fetch ${url}`);
@@ -127,6 +130,16 @@ test('right-click offers the update, which restarts once the new server answers'
 
 test('a failed update keeps the server up and shows a dismissable warning', async () => {
   updateFails = true;
+  const { getByLabelText, getByText } = render(React.createElement(ServerRestartButton, { t }));
+  fireEvent.contextMenu(getByLabelText('server.restart'));
+  fireEvent.click(getByText('server.update'));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  fireEvent.click(getByLabelText('server.updateFailedLabel'));
+  getByLabelText('server.restart');
+});
+
+test('a server without the update route says to restart first', async () => {
+  updateRouteMissing = true;
   const { getByLabelText, getByText } = render(React.createElement(ServerRestartButton, { t }));
   fireEvent.contextMenu(getByLabelText('server.restart'));
   fireEvent.click(getByText('server.update'));
