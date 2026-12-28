@@ -16,6 +16,8 @@ type ParsedTaskNotification = {
   status: string;
   summary: string;
   result: string;
+  /** A "not reported yet, still waiting on its own background work" notice, repeated on every idle wake: not shown. */
+  isPendingHandback: boolean;
 };
 
 type ToolResultSource = NormalizedMessage['toolResult'] | NormalizedMessage | null;
@@ -70,10 +72,14 @@ function parseTaskNotification(content: string): ParsedTaskNotification | null {
     result = '';
   }
 
+  const summary = summaryMatch?.[1]?.trim() || 'Background task finished';
+
   return {
     status: statusMatch?.[1]?.trim() || 'completed',
-    summary: summaryMatch?.[1]?.trim() || 'Background task finished',
+    summary,
     result,
+    isPendingHandback: /\bis waiting on its own background work\.?$/.test(summary)
+      || /^This agent has not reported yet\b/.test(result),
   };
 }
 
@@ -413,6 +419,7 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
         if (msg.role === 'user') {
           // Parse task notifications
           const taskNotif = parseTaskNotification(content);
+          if (taskNotif?.isPendingHandback) break;
           if (taskNotif) {
             converted.push({
               type: 'assistant',

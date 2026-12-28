@@ -11,6 +11,7 @@ import {
   PROVIDER_MODELS_TABLE_SCHEMA_SQL,
   PUSH_SUBSCRIPTIONS_TABLE_SCHEMA_SQL,
   SESSION_DRAFTS_TABLE_SCHEMA_SQL,
+  SESSION_BRANCHES_TABLE_SCHEMA_SQL,
   SESSION_WORKTREES_TABLE_SCHEMA_SQL,
   SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL,
   SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL,
@@ -475,6 +476,12 @@ const addCacheKeepaliveColumn = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'sessions', columnNames, 'cache_keepalive_until', 'TEXT');
 };
 
+/** Adds the `trigger_kind` column that says whether a scheduled message waits for a time, the cache's expiry or a usage reset. */
+const addScheduledMessageTriggerColumn = (db: Database): void => {
+  const columnNames = getTableInfo(db, 'scheduled_messages').map((column) => column.name);
+  addColumnToTableIfNotExists(db, 'scheduled_messages', columnNames, 'trigger_kind', "TEXT NOT NULL DEFAULT 'time'");
+};
+
 /**
  * Moves the stars of the chats that had a `sessions.isStarred` column into `session_pins`, as a pin for
  * every user, and drops the column. Runs only while the column exists.
@@ -707,8 +714,10 @@ export const runMigrations = (db: Database) => {
     ensureProjectsForSessionPaths(db);
     mergeProjectsWithSameNormalizedPath(db);
     db.exec(SCHEDULED_MESSAGES_TABLE_SCHEMA_SQL);
+    addScheduledMessageTriggerColumn(db);
     // Needs the rebuilt sessions table for its foreign key.
     db.exec(SESSION_WORKTREES_TABLE_SCHEMA_SQL);
+    db.exec(SESSION_BRANCHES_TABLE_SCHEMA_SQL);
 
     db.exec('CREATE INDEX IF NOT EXISTS idx_session_ids_lookup ON sessions(session_id)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_provider_session_id ON sessions(provider_session_id)');

@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { api } from '@/shared/api';
-import type { ArchivedSessionListItem, SnippetHighlight } from '@/shared/types';
+import { useChatSearch } from '@/shared/hooks/useChatSearch';
+import type { ArchivedSessionListItem, ChatSearchPromptMatch } from '@/shared/types';
 import { Dialog, DialogContent, DialogTitle, HighlightedSnippet, LLMProviderLogo } from '@/shared/ui';
 import { formatCompactAge } from '@/shared/utils';
 
@@ -12,21 +13,7 @@ type ArchivedSessionsPayload = {
   data?: { sessions?: ArchivedSessionListItem[] };
 };
 
-/** The first message the user typed into an archived session that matches the search. */
-type MessageMatch = {
-  sessionId: string;
-  snippet: string;
-  highlights: SnippetHighlight[];
-};
-
-type MessageMatchesPayload = {
-  data?: { sessions?: MessageMatch[] };
-};
-
-/** The server rejects transcript searches shorter than this. */
-const MIN_MESSAGE_QUERY_LENGTH = 2;
-const MESSAGE_SEARCH_DEBOUNCE_MS = 250;
-const NO_MESSAGE_MATCHES: ReadonlyMap<string, MessageMatch> = new Map();
+const NO_MESSAGE_MATCHES: ReadonlyMap<string, ChatSearchPromptMatch> = new Map();
 
 type ArchivedChatsModalProps = {
   onClose: () => void;
@@ -35,7 +22,7 @@ type ArchivedChatsModalProps = {
 /**
  * Lists archived chats, most recent turn first, and reopens the one picked:
  * it is restored to the sidebar and navigated to. The search matches titles
- * locally and the user's own messages through the server.
+ * locally and, through the server's chat search, the prompts the user typed.
  */
 export default function ArchivedChatsModal({ onClose }: ArchivedChatsModalProps) {
   const { t } = useTranslation('chat');
@@ -43,10 +30,8 @@ export default function ArchivedChatsModal({ onClose }: ArchivedChatsModalProps)
 
   // Archived sessions as the server orders them (latest turn first); null until loaded.
   const [sessions, setSessions] = useState<ArchivedSessionListItem[] | null>(null);
-  // The search box text, driving both the title filter and the message search.
+  // The search box text, driving both the title filter and the prompt search.
   const [searchQuery, setSearchQuery] = useState('');
-  // The last finished message search, tagged with its query so a stale answer is never shown for a newer one.
-  const [messageSearch, setMessageSearch] = useState<{ query: string; matches: ReadonlyMap<string, MessageMatch> } | null>(null);
   // The session being restored, so its row shows progress and a double click cannot restore twice.
   const [reopeningSessionId, setReopeningSessionId] = useState<string | null>(null);
 
@@ -69,41 +54,15 @@ export default function ArchivedChatsModal({ onClose }: ArchivedChatsModalProps)
   }, []);
 
   const trimmedQuery = searchQuery.trim();
-  const searchesMessages = trimmedQuery.length >= MIN_MESSAGE_QUERY_LENGTH;
-  const messageMatches = messageSearch?.query === trimmedQuery ? messageSearch.matches : NO_MESSAGE_MATCHES;
-  const isSearchingMessages = searchesMessages && messageSearch?.query !== trimmedQuery;
-
-  useEffect(() => {
-    if (trimmedQuery.length < MIN_MESSAGE_QUERY_LENGTH) {
-      return;
-    }
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const response = await api.searchArchivedSessions(trimmedQuery, controller.signal);
-          if (!response.ok) {
-            throw new Error(`Archived message search failed: ${response.status}`);
-          }
-          const payload = (await response.json()) as MessageMatchesPayload;
-          const matches = new Map((payload.data?.sessions ?? []).map((match) => [match.sessionId, match]));
-          setMessageSearch({ query: trimmedQuery, matches });
-        } catch (error) {
-          if (controller.signal.aborted) {
-            return;
-          }
-          console.error('[ArchivedChats] Message search failed:', error);
-          setMessageSearch({ query: trimmedQuery, matches: NO_MESSAGE_MATCHES });
-        }
-      })();
-    }, MESSAGE_SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [trimmedQuery]);
+  const chatSearch = useChatSearch({ query: searchQuery, scope: 'archived', source: 'archived-chats-modal' });
+  // The newest matching prompt of each archived chat the search found.
+  const messageMatches = useMemo<ReadonlyMap<string, ChatSearchPromptMatch>>(
+    () => (chatSearch.result
+      ? new Map(chatSearch.result.sessions.flatMap((hit) => (hit.matches[0] ? [[hit.sessionId, hit.matches[0]] as const] : [])))
+      : NO_MESSAGE_MATCHES),
+    [chatSearch.result],
+  );
+  const isSearchingMessages = chatSearch.isSearching;
 
   const visibleSessions = useMemo(() => {
     if (!sessions || !trimmedQuery) {

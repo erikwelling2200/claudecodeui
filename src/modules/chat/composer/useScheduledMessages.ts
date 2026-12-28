@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '@/shared/api';
-import type { ScheduledMessage, ServerEvent } from '@/shared/types';
+import type { ScheduleTrigger, ScheduleTriggerTimes, ScheduledMessage, ServerEvent } from '@/shared/types';
+
+/** A fixed time, or a trigger whose time the server works out. */
+export type ScheduleWhen = Date | Exclude<ScheduleTrigger, 'time'>;
 
 /**
  * The messages queued to be sent to one session later.
@@ -83,7 +86,7 @@ export function useScheduledMessages(
 
   const schedule = useCallback(async (input: {
     content: string;
-    scheduledFor: Date;
+    when: ScheduleWhen;
     options?: Record<string, unknown>;
   }) => {
     if (!sessionId) return false;
@@ -92,7 +95,7 @@ export function useScheduledMessages(
       const response = await api.scheduledMessages.create({
         sessionId,
         content: input.content,
-        scheduledFor: input.scheduledFor.toISOString(),
+        ...(input.when instanceof Date ? { scheduledFor: input.when.toISOString() } : { trigger: input.when }),
         options: input.options,
       });
       if (!response.ok) {
@@ -115,5 +118,18 @@ export function useScheduledMessages(
     await refresh();
   }, [refresh]);
 
-  return { scheduledMessages, schedule, cancel, refresh };
+  const loadTriggerTimes = useCallback(async (): Promise<ScheduleTriggerTimes> => {
+    const none = { cacheExpiry: null, usageReset: null };
+    if (!sessionId) return none;
+    try {
+      const response = await api.scheduledMessages.triggers(sessionId);
+      const payload = await response.json();
+      return payload?.data ?? none;
+    } catch (error) {
+      console.error('Failed to load schedule trigger times:', error);
+      return none;
+    }
+  }, [sessionId]);
+
+  return { scheduledMessages, schedule, cancel, refresh, loadTriggerTimes };
 }

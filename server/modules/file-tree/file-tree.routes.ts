@@ -285,6 +285,7 @@ export function createFileTreeRouter(
       limit,
       type: request.query.type === 'file' ? 'file' : 'any',
       ...readSessionId(request),
+      ...(request.query.includeSessionFiles === 'true' ? { includeSessionFiles: true } : {}),
     }));
   }, logger));
 

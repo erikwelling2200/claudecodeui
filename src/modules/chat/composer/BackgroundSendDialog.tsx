@@ -46,11 +46,14 @@ export default function BackgroundSendDialog({ prompt, onResolve }: BackgroundSe
           </ul>
         )}
 
-        <p id="background-send-dialog-description" className="mt-3 text-sm text-muted-foreground">
-          {t('claudeStatus.backgroundTask.prompt.description', {
-            defaultValue: 'A new message starts a new turn, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.',
-          })}
-        </p>
+        <div id="background-send-dialog-description" className="mt-3 space-y-2 text-sm">
+          {prompt?.reason && <p className="break-words text-foreground/90">{prompt.reason}</p>}
+          <p className="text-muted-foreground">
+            {t('claudeStatus.backgroundTask.prompt.description', {
+              defaultValue: 'Sending now starts a new process, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.',
+            })}
+          </p>
+        </div>
 
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => onResolve('cancel')}>

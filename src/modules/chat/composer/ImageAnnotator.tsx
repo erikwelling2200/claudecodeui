@@ -2,16 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowUpRight, Check, Pencil, RectangleHorizontal, Slash, Trash2, Type, Undo2, X } from 'lucide-react';
+import { ArrowUpRight, Check, Droplets, Pencil, RectangleHorizontal, Slash, Trash2, Type, Undo2, X } from 'lucide-react';
 
-type AnnotationTool = 'pen' | 'line' | 'arrow' | 'rect' | 'text';
+type AnnotationTool = 'pen' | 'line' | 'arrow' | 'rect' | 'blur' | 'text';
 
 type Point = { x: number; y: number };
 
 type Box = { x: number; y: number; width: number; height: number };
 
 type StrokeAnnotation = {
-  tool: 'pen' | 'line' | 'arrow' | 'rect';
+  tool: 'pen' | 'line' | 'arrow' | 'rect' | 'blur';
   color: string;
   width: number;
   points: Point[];
@@ -61,6 +61,7 @@ const TOOLS: Array<{ id: AnnotationTool; icon: typeof Pencil; labelKey: string }
   { id: 'line', icon: Slash, labelKey: 'annotate.line' },
   { id: 'arrow', icon: ArrowUpRight, labelKey: 'annotate.arrow' },
   { id: 'rect', icon: RectangleHorizontal, labelKey: 'annotate.rectangle' },
+  { id: 'blur', icon: Droplets, labelKey: 'annotate.blur' },
   { id: 'text', icon: Type, labelKey: 'annotate.text' },
 ];
 
@@ -106,6 +107,50 @@ const boxContains = (box: Box, point: Point) => (
   point.x >= box.x && point.x <= box.x + box.width && point.y >= box.y && point.y <= box.y + box.height
 );
 
+/** The whole-pixel rectangle spanned by two corners, clamped to the canvas. */
+const pixelRect = (canvas: HTMLCanvasElement, a: Point, b: Point): Box => {
+  const left = Math.max(0, Math.floor(Math.min(a.x, b.x)));
+  const top = Math.max(0, Math.floor(Math.min(a.y, b.y)));
+  const right = Math.min(canvas.width, Math.ceil(Math.max(a.x, b.x)));
+  const bottom = Math.min(canvas.height, Math.ceil(Math.max(a.y, b.y)));
+  return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+};
+
+/**
+ * Blurs what is already drawn inside a rectangle. The area is first shrunk to coarse blocks, which throws the
+ * detail away for good, then scaled back up smoothly and softened. The strength follows the image size, so
+ * screenshot text of any resolution ends up unreadable while still showing where it was.
+ */
+const drawBlur = (context: CanvasRenderingContext2D, start: Point, end: Point) => {
+  const { canvas } = context;
+  const rect = pixelRect(canvas, start, end);
+  if (rect.width < 1 || rect.height < 1) return;
+
+  // About the height of screenshot text: lines stay visible as lines, the letters do not.
+  const block = Math.max(6, Math.round(Math.hypot(canvas.width, canvas.height) / 160));
+  // A margin of real pixels around the area keeps its edges from fading towards transparent.
+  const source = pixelRect(canvas, { x: rect.x - block * 2, y: rect.y - block * 2 }, { x: rect.x + rect.width + block * 2, y: rect.y + rect.height + block * 2 });
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(source.width / block));
+  small.height = Math.max(1, Math.round(source.height / block));
+  const smallContext = small.getContext('2d');
+  if (!smallContext) throw new Error('Canvas 2D context is unavailable');
+  smallContext.imageSmoothingQuality = 'high';
+  smallContext.drawImage(canvas, source.x, source.y, source.width, source.height, 0, 0, small.width, small.height);
+
+  context.save();
+  context.beginPath();
+  context.rect(rect.x, rect.y, rect.width, rect.height);
+  context.clip();
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  // Drawn once sharp-edged, so the softened copy on top never lets the original show through where it fades.
+  context.drawImage(small, source.x, source.y, source.width, source.height);
+  context.filter = `blur(${block / 2}px)`;
+  context.drawImage(small, source.x, source.y, source.width, source.height);
+  context.restore();
+};
+
 const drawAnnotation = (context: CanvasRenderingContext2D, annotation: Annotation) => {
   if (annotation.tool === 'text') {
     const { at, color, fontSize, text } = annotation;
@@ -125,6 +170,11 @@ const drawAnnotation = (context: CanvasRenderingContext2D, annotation: Annotatio
 
   const { points, tool, color, width } = annotation;
   if (points.length === 0) return;
+
+  if (tool === 'blur') {
+    drawBlur(context, points[0], points[points.length - 1]);
+    return;
+  }
 
   context.strokeStyle = color;
   context.lineWidth = width;
@@ -186,7 +236,7 @@ const toPngName = (name: string) => `${name.replace(/\.[^.]+$/, '') || 'image'}.
 
 /**
  * Fullscreen editor for drawing on a pending image attachment (pen, line, arrow,
- * rectangle, text) before it is sent. Mouse wheel zooms, middle-drag pans;
+ * rectangle, blurred area, text) before it is sent. Mouse wheel zooms, middle-drag pans;
  * with the text tool a placed text can be moved, resized and edited.
  * Saving flattens the drawing into a new PNG.
  *
@@ -240,7 +290,23 @@ export function ImageAnnotator({ file, onCancel, onSave }: ImageAnnotatorProps) 
     list.forEach((annotation, index) => {
       if (index !== hiddenIndex) drawAnnotation(context, annotation);
     });
-    if (draftRef.current) drawAnnotation(context, draftRef.current);
+    const draft = draftRef.current;
+    if (!draft) return;
+    drawAnnotation(context, draft);
+    if (draft.tool === 'blur') {
+      // Outlines the area while it is dragged, since a blur over a plain background is invisible.
+      const rect = pixelRect(canvas, draft.points[0], draft.points[draft.points.length - 1]);
+      const lineWidth = Math.max(1, Math.hypot(canvas.width, canvas.height) / 1000);
+      context.save();
+      context.lineWidth = lineWidth;
+      context.setLineDash([lineWidth * 4, lineWidth * 4]);
+      context.strokeStyle = '#ffffff';
+      context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      context.lineDashOffset = lineWidth * 4;
+      context.strokeStyle = '#000000';
+      context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      context.restore();
+    }
   }, []);
 
   // A text being re-edited is hidden on the canvas, since its text box shows it.
@@ -441,6 +507,14 @@ export function ImageAnnotator({ file, onCancel, onSave }: ImageAnnotatorProps) 
     const draft = draftRef.current;
     if (!draft) return;
     draftRef.current = null;
+    const canvas = canvasRef.current;
+    if (draft.tool === 'blur' && canvas) {
+      const rect = pixelRect(canvas, draft.points[0], draft.points[draft.points.length - 1]);
+      if (rect.width < 1 || rect.height < 1) {
+        redraw();
+        return;
+      }
+    }
     changeAnnotations((previous) => [...previous, draft]);
   };
 

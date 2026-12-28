@@ -11,4 +11,5 @@ export { ToolRenderer } from '@/modules/chat/tools/ToolRenderer';
 export { SubagentPanel } from '@/modules/chat/tools/SubagentPanel';
 export { WorkflowPanel } from '@/modules/chat/tools/WorkflowPanel';
 export { ToolErrorDisplay } from '@/modules/chat/tools/ToolErrorDisplay';
+export { PlanRevisionNote } from '@/modules/chat/tools/PlanRevisionNote';
 export { getToolConfig, shouldHideToolResult } from '@/modules/chat/tools/configs/toolConfigs';

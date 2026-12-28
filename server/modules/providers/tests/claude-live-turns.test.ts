@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
 import { CLAUDE_PREDEFINED_MODELS } from '@/modules/providers/list/claude/claude-models.provider.js';
@@ -20,6 +20,7 @@ import {
   cancelClaudeSDKSteer,
   steerClaudeSDKTurn,
 } from '@/modules/providers/list/claude/claude-runtime.provider.js';
+import { claudeAccounts, claudeBilling } from '@/modules/usage/index.js';
 import type { NormalizedMessage, ProviderRuntimeContext } from '@/shared/types.js';
 import { waitFor } from '@/shared/tests/wait-for.js';
 
@@ -90,7 +91,7 @@ function createScriptedQuery(): { createQuery: NonNullable<ProviderRuntimeContex
     const stream = streams[streams.length - 1]!;
     void (async () => {
       for await (const message of prompt) {
-        prompts.push(String((message as { message: { content: unknown } }).message.content));
+        if ('message' in (message as object)) prompts.push(String((message as { message: { content: unknown } }).message.content));
         stdin.push(message as Record<string, unknown>);
       }
       stream.released = true;
@@ -237,7 +238,7 @@ test('a turn sent while background work runs goes into the live process', async 
   await withHeldSession('app-live-deliver', async ({ script, queries, first, send }) => {
     // The client is told, on the turn's end and in the running list, that the next turn can go in.
     assert.deepEqual(first.completes()[0]?.liveTurn, {
-      effort: null, bypassPermissions: false, planMode: false, allowedTools: [], disallowedTools: [],
+      effort: null, allowedTools: [], disallowedTools: [],
     });
     assert.ok(listClaudeSDKBackgroundWork().find((entry) => entry.sessionId === 'app-live-deliver')?.liveTurn);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-deliver', {}), true);
@@ -286,14 +287,33 @@ test('a model or permission mode change is applied to the live process', async (
   });
 });
 
-test('a turn may allow more tools than the launch, but not fewer, and keep the launch effort and modes', async () => {
+test('a turn may allow more tools than the launch, but not fewer, and keep the launch effort', async () => {
   await withHeldSession('app-live-tools', async () => {
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: ['Read', 'Bash(git:*)'], disallowedTools: [] } }), true);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: [], disallowedTools: [] } }), false);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { toolsSettings: { allowedTools: ['Read'], disallowedTools: ['Write'] } }), false);
-    assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { permissionMode: 'bypassPermissions', toolsSettings: { allowedTools: ['Read'] } }), false);
     assert.equal(acceptsClaudeSDKLiveTurn('app-live-tools', { effort: 'high', toolsSettings: { allowedTools: ['Read'] } }), false);
   }, { toolsSettings: { allowedTools: ['Read'], disallowedTools: [] } });
+});
+
+test('any permission mode goes into the live process, plan and bypass included', async () => {
+  await withHeldSession('app-live-modes', async () => {
+    for (const permissionMode of ['default', 'auto', 'acceptEdits', 'plan', 'bypassPermissions']) {
+      assert.equal(acceptsClaudeSDKLiveTurn('app-live-modes', { permissionMode }), true, permissionMode);
+    }
+    assert.equal(acceptsClaudeSDKLiveTurn('app-live-modes', { toolsSettings: { skipPermissions: true } }), true, 'skip permissions');
+  }, { permissionMode: 'plan' });
+});
+
+test('a turn that leaves plan mode for bypass switches the live process', async () => {
+  await withHeldSession('app-live-bypass', async ({ script, queries, send }) => {
+    const second = send('build it', { permissionMode: 'bypassPermissions' });
+    await waitFor(() => script.prompts.length === 2);
+    assert.equal(queries(), 1, 'no new process');
+    assert.deepEqual(script.calls, ['setPermissionMode:bypassPermissions']);
+    script.emit(result());
+    await second.run;
+  }, { permissionMode: 'plan' });
 });
 
 test('an option only a launch can set starts a new process, as before', async () => {
@@ -798,4 +818,107 @@ test('an idle launch waits between turns with no prompt, and its first turn goes
     await idleRun;
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+test("a renewed subscription token reaches the running process, which then takes the next turn", async (t) => {
+  let token = 'token-1';
+  const listeners = new Set<(id: string, accessToken: string) => void>();
+  t.mock.method(claudeBilling, 'resolve', () => ({ mode: 'subscription', account: { id: 'plan', label: 'plan', token } }));
+  t.mock.method(claudeAccounts, 'token', () => token);
+  t.mock.method(claudeAccounts, 'onTokenChange', (listener: (id: string, accessToken: string) => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  });
+  const renew = (id: string, accessToken: string) => { for (const listener of listeners) listener(id, accessToken); };
+  const updates = (script: Scripted) => script.stdin.filter((message) => message.type === 'update_environment_variables');
+
+  await withHeldSession('app-live-token', async ({ script, queries, send }) => {
+    renew('another-plan', 'other-token');
+    token = 'token-2';
+    renew('plan', token);
+    await waitFor(() => updates(script).length > 0);
+    assert.deepEqual(updates(script), [{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: 'token-2' } }]);
+
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.equal(queries(), 1, 'no new process for the renewed token');
+    script.emit(result());
+    await second.run;
+  }, {}, { withBackgroundAgent: false });
+
+  assert.equal(listeners.size, 0, 'an ended process stops listening');
+});
+
+/** Two subscriptions with a token each; `use` picks the one runs go to and `blocked` the ones at a limit. */
+function mockTwoPlans(t: TestContext) {
+  const state = { use: 'second', blocked: [] as string[] };
+  const interrupted: string[] = [];
+  t.mock.method(claudeBilling, 'resolve', () => ({ mode: 'subscription', account: { id: state.use, label: state.use, token: `token-${state.use}` } }));
+  t.mock.method(claudeBilling, 'betterAccountAvailable', (id: string) => id === 'second' && state.use === 'first');
+  t.mock.method(claudeBilling, 'accountBlocked', (id: string) => state.blocked.includes(id));
+  t.mock.method(claudeBilling, 'noteSubscriptionBack', (sessionId: string) => { interrupted.push(sessionId); });
+  t.mock.method(claudeAccounts, 'token', (id: string) => `token-${id}`);
+  return { state, interrupted };
+}
+const pushedTokens = (script: Scripted) => script.stdin
+  .filter((message) => message.type === 'update_environment_variables')
+  .map((message) => (message.variables as Record<string, string>).CLAUDE_CODE_OAUTH_TOKEN);
+
+test('a process with background work moves to a subscription earlier in the order without a restart', async (t) => {
+  const { state, interrupted } = mockTwoPlans(t);
+  const noted = t.mock.method(claudeBilling, 'noteRateLimit', () => {});
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await withHeldSession('app-live-move', async ({ script, queries, send }) => {
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), [], 'nothing better yet');
+
+    state.use = 'first';
+    t.mock.timers.tick(60_000);
+    await waitFor(() => pushedTokens(script).length > 0);
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), ['token-first'], 'moved once');
+    assert.deepEqual([interrupted, script.calls], [[], []], 'the running work is not interrupted');
+
+    script.emit({ type: 'rate_limit_event', session_id: NATIVE_ID, rate_limit_info: { status: 'allowed' } });
+    await waitFor(() => noted.mock.callCount() === 1);
+    assert.equal((noted.mock.calls[0]!.arguments as unknown[])[1], 'first', 'limits now count for the new subscription');
+
+    // Back on the launch's own subscription, the process still has to be handed that token again.
+    state.use = 'second';
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.deepEqual(pushedTokens(script), ['token-first', 'token-second']);
+    assert.equal(queries(), 1);
+    script.emit(result());
+    await second.run;
+  });
+});
+
+test('a turn moves a process whose subscription is at its limit instead of ending its background work', async (t) => {
+  const { state } = mockTwoPlans(t);
+  await withHeldSession('app-live-move-blocked', async ({ script, queries, send }) => {
+    state.use = 'first';
+    state.blocked = ['second'];
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.equal(queries(), 1, 'the agent keeps its process');
+    const order = script.stdin.slice(-2).map((message) => message.type);
+    assert.deepEqual(order, ['update_environment_variables', 'user'], 'the token goes in before the prompt');
+    script.emit(result());
+    await second.run;
+  });
+});
+
+test('an idle process is left on its subscription until its next turn starts a new one', async (t) => {
+  const { state } = mockTwoPlans(t);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await withHeldSession('app-live-move-idle', async ({ script }) => {
+    state.use = 'first';
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), []);
+    assert.equal(acceptsClaudeSDKLiveTurn('app-live-move-idle', {}), true);
+  }, {}, { withBackgroundAgent: false });
 });

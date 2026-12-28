@@ -300,6 +300,7 @@ type McpServerFormState =
   | { scope: 'global'; editingServer: null }
   | null;
 
+/** Used by McpServers and by chat's `/mcp` window to list, add and remove one provider's configured MCP servers. */
 export function useMcpServers({ selectedProvider, currentProjects }: UseMcpServersArgs) {
   const { t } = useTranslation('settings');
   const [servers, setServers] = useState<ProviderMcpServer[]>([]);
@@ -440,12 +441,13 @@ export function useMcpServers({ selectedProvider, currentProjects }: UseMcpServe
         await deleteProviderServer(selectedProvider, serverBeingEdited);
       }
 
-      mcpServersCache.delete(cacheKey);
+      // Entries are keyed by project list, so another view's entry can hold the same server.
+      mcpServersCache.clear();
       await refreshServers({ force: true });
       setSaveStatus('success');
       closeForm();
     },
-    [cacheKey, closeForm, refreshServers, selectedProvider, t],
+    [closeForm, refreshServers, selectedProvider, t],
   );
 
   const submitGlobalForm = useCallback(
@@ -484,24 +486,27 @@ export function useMcpServers({ selectedProvider, currentProjects }: UseMcpServe
     [closeForm, refreshServers, selectedProvider, t],
   );
 
+  /** Resolves to whether the server was removed; false when the user cancelled or the delete failed. */
   const deleteServer = useCallback(
-    async (server: ProviderMcpServer) => {
-      if (!window.confirm(t('mcpServersAddErrors.deleteConfirm'))) {
-        return;
+    async (server: ProviderMcpServer): Promise<boolean> => {
+      if (!window.confirm(`${server.name}\n\n${t('mcpServersAddErrors.deleteConfirm')}`)) {
+        return false;
       }
 
       setDeleteError(null);
       try {
         await deleteProviderServer(selectedProvider, server);
-        mcpServersCache.delete(cacheKey);
+        mcpServersCache.clear();
         await refreshServers({ force: true });
         setSaveStatus('success');
+        return true;
       } catch (error) {
         setDeleteError(getErrorMessage(error));
         setSaveStatus('error');
+        return false;
       }
     },
-    [cacheKey, refreshServers, selectedProvider, t],
+    [refreshServers, selectedProvider, t],
   );
 
   useEffect(() => {

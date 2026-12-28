@@ -103,6 +103,7 @@ test('an idle notice shows as the watched chat\'s, without the harness disclaime
 
 test('the path line of an attached image is not shown as a message', () => {
   assert.deepEqual(normalize('[Image: source: C:\\Temp\\images\\1.png]'), []);
+  assert.deepEqual(normalize('[Image: original 3200x1440, displayed at 2576x1159. Multiply coordinates by 1.24 to map to original image.]'), []);
 });
 
 test('editor context the IDE attaches is not shown as a message', () => {

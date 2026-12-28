@@ -8,6 +8,7 @@ import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { killClaudeCliProcesses, listBusyClaudeCliSessions } from '@/modules/providers/services/claude-cli-liveness.service.js';
 import { sessionSynchronizerService } from '@/modules/providers/services/session-synchronizer.service.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
+import { collectToolFilePaths } from '@/modules/providers/shared/tool-file-paths.js';
 import type {
   BackgroundTaskSummary,
   FetchHistoryOptions,
@@ -45,6 +46,8 @@ type RunningSessionEntry = {
   tasks?: BackgroundTaskSummary[];
   /** Set while the next turn can go into the process holding `tasks`; see LiveTurnTerms. */
   liveTurn?: LiveTurnTerms;
+  /** Request ids of the permission prompts and questions waiting for the user; absent when there are none. */
+  pendingPromptIds?: string[];
 };
 
 type CreateAppSessionResult = {
@@ -286,6 +289,15 @@ export const sessionsService = {
         statusText: 'Running in the Claude CLI',
       });
       runningById.set(session.session_id, entries[entries.length - 1]);
+    }
+
+    // A run nobody has open streams its prompts to no one, so this list is how the sidebar learns it is waiting.
+    const providers = providerRegistry.listProviders();
+    for (const entry of entries) {
+      const pending = providers.flatMap((provider) => provider.runtime.permissions?.listPending(entry.sessionId) ?? []);
+      if (pending.length > 0) {
+        entry.pendingPromptIds = pending.map(({ requestId }) => requestId);
+      }
     }
 
     return entries;
@@ -702,6 +714,15 @@ export const sessionsService = {
         sessionId,
       })),
     };
+  },
+
+  /**
+   * The absolute file paths the chat's tools and its subagents' tools read or wrote, newest use first. Read from the
+   * cached full history, so a chat that was just shown costs no re-parse.
+   */
+  async listToolFilePaths(sessionId: string): Promise<string[]> {
+    const { messages } = await sessionsService.fetchHistory(sessionId);
+    return collectToolFilePaths(messages);
   },
 
   /**

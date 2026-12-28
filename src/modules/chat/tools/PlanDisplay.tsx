@@ -54,6 +54,8 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
   const permissionCtx = usePermission();
 
   const pendingRequest = permissionCtx?.pendingPermissionRequests.find(isPlanRequest);
+  // A plan awaiting approval has no tool result yet, but it is fully written.
+  const isGenerating = isStreaming && !pendingRequest;
   const comments = useCommentThreads(PLAN_COMMENT_TARGET, permissionCtx?.planSessionId ?? null);
   const planRef = useRef<HTMLDivElement | null>(null);
   const [planElement, setPlanElement] = useState<HTMLDivElement | null>(null);
@@ -83,7 +85,7 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
             <CardTitle className="text-sm font-semibold">
-              {isStreaming ? <Shimmer>{title}</Shimmer> : title}
+              {isGenerating ? <Shimmer>{title}</Shimmer> : title}
             </CardTitle>
             {comments.threads.length > 0 && (
               <span className="text-xs text-muted-foreground">
@@ -117,12 +119,12 @@ export const PlanDisplay: React.FC<PlanDisplayProps> = ({
                   className="prose prose-sm max-w-none dark:prose-invert"
                 />
               </div>
-            ) : isStreaming ? (
+            ) : isGenerating ? (
               <div className="py-2">
                 <Shimmer>Generating plan...</Shimmer>
               </div>
             ) : null}
-            {content && !isStreaming && (
+            {content && !isGenerating && (
               <SelectionCommentButton containerRef={planRef} onCreate={comments.createThread} />
             )}
 

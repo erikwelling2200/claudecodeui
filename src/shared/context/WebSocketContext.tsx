@@ -78,6 +78,15 @@ const RELIABLE_FRAME_TYPES = new Set(['chat.send', 'chat.edit-send', 'chat.steer
 /** A sent frame with no receipt after this long means the socket is dead, even if it still reads as open. */
 const RECEIPT_TIMEOUT_MS = 10_000;
 
+/** How long the socket may be silent before the server is asked whether it is still there. */
+const PROBE_INTERVAL_MS = 25_000;
+
+/** A probe with nothing received after this long means the socket is dead. */
+const PROBE_TIMEOUT_MS = 10_000;
+
+/** A handshake still pending after this long is given up, as the browser itself can wait for minutes. */
+const HANDSHAKE_TIMEOUT_MS = 15_000;
+
 type OutboxEntry = {
   id: string;
   frame: Record<string, unknown>;
@@ -118,6 +127,11 @@ const useWebSocketProviderState = (): WebSocketContextType => {
    * flushes the outbox before the new socket's announcement arrives.
    */
   const serverConfirmsRef = useRef(false);
+  /** When the last frame arrived; 0 while a probe waits for one. */
+  const lastReceivedAtRef = useRef(0);
+  const probeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One id for every probe: the server remembers a limited number of ids, and probes must not push out those of real messages.
+  const probeIdRef = useRef(createClientMessageId());
   const { isLoading: isAuthLoading, token, user } = useAuth();
 
   const dispatch = useCallback((event: ServerEvent) => {
@@ -141,6 +155,58 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     }
   }, []);
 
+  /** Closes a socket found dead and starts the normal reconnect, without waiting for the browser's own close event. */
+  const dropSocket = useCallback((socket: WebSocket, reason: string) => {
+    console.warn(`${reason}; reconnecting`);
+    const handleLost = socket.onclose;
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.close();
+    handleLost?.call(socket, new Event('close') as CloseEvent);
+  }, []);
+
+  /**
+   * Asks the server for a sign of life and drops the socket when none comes.
+   * The server's own pings are invisible to page code, so without this an idle
+   * dead socket keeps reading as connected. The probe is an empty subscribe,
+   * which the server confirms and otherwise ignores.
+   */
+  const probe = useCallback(() => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN || !serverConfirmsRef.current || probeTimerRef.current !== null) return;
+    lastReceivedAtRef.current = 0;
+    socket.send(JSON.stringify({ type: 'chat.subscribe', sessions: [], clientMessageId: probeIdRef.current }));
+    probeTimerRef.current = setTimeout(() => {
+      probeTimerRef.current = null;
+      if (lastReceivedAtRef.current === 0 && wsRef.current === socket) dropSocket(socket, 'WebSocket did not answer a probe');
+    }, PROBE_TIMEOUT_MS);
+  }, [dropSocket]);
+
+  // A device that slept or changed network is when a socket dies unnoticed, so returning to the page probes at once.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (Date.now() - lastReceivedAtRef.current >= PROBE_INTERVAL_MS) probe();
+    }, PROBE_INTERVAL_MS);
+    const probeWhenShown = () => {
+      if (document.visibilityState === 'visible') probe();
+    };
+    document.addEventListener('visibilitychange', probeWhenShown);
+    window.addEventListener('focus', probe);
+    window.addEventListener('online', probe);
+    return () => {
+      clearInterval(interval);
+      if (probeTimerRef.current) {
+        clearTimeout(probeTimerRef.current);
+        probeTimerRef.current = null;
+      }
+      document.removeEventListener('visibilitychange', probeWhenShown);
+      window.removeEventListener('focus', probe);
+      window.removeEventListener('online', probe);
+    };
+  }, [probe]);
+
   /**
    * Gives up on a socket that took a frame and never confirmed it. A socket
    * whose peer is gone (the PC slept, the network changed) can read as open
@@ -158,15 +224,8 @@ const useWebSocketProviderState = (): WebSocketContextType => {
       receiptTimerRef.current = setTimeout(checkReceipts, overdueIn);
       return;
     }
-    console.warn('WebSocket sent a chat message without a receipt; reconnecting');
-    const handleLost = socket.onclose;
-    socket.onopen = null;
-    socket.onmessage = null;
-    socket.onclose = null;
-    socket.onerror = null;
-    socket.close();
-    handleLost?.call(socket, new Event('close') as CloseEvent);
-  }, []);
+    dropSocket(socket, 'WebSocket sent a chat message without a receipt');
+  }, [dropSocket]);
 
   const armReceiptCheck = useCallback(() => {
     if (receiptTimerRef.current === null) {
@@ -189,6 +248,16 @@ const useWebSocketProviderState = (): WebSocketContextType => {
       // Store connecting sockets too, so a token refresh can close them before
       // their handshake completes with stale credentials.
       wsRef.current = websocket;
+      // A new socket is not judged by a probe sent on the one before it.
+      if (probeTimerRef.current) {
+        clearTimeout(probeTimerRef.current);
+        probeTimerRef.current = null;
+      }
+      setTimeout(() => {
+        if (wsRef.current === websocket && websocket.readyState === WebSocket.CONNECTING) {
+          dropSocket(websocket, 'WebSocket handshake timed out');
+        }
+      }, HANDSHAKE_TIMEOUT_MS);
 
       websocket.onopen = () => {
         setConnectionStatus('connected');
@@ -206,6 +275,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
       };
 
       websocket.onmessage = (event) => {
+        lastReceivedAtRef.current = Date.now();
         try {
           const data = JSON.parse(event.data) as ServerEvent;
           if (data.kind === 'gateway_features') {
@@ -248,7 +318,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     } catch (error) {
       console.error('Error creating WebSocket connection:', error);
     }
-  }, [armReceiptCheck, dispatch, isAuthLoading, token, user, transmit]); // reconnect with current authentication state
+  }, [armReceiptCheck, dispatch, dropSocket, isAuthLoading, token, user, transmit]); // reconnect with current authentication state
 
   // Declared after `connect` so the effect body does not reference it before
   // initialization. `connect` is memoized on [dispatch, isAuthLoading, token,

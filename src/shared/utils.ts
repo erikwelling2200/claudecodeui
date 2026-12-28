@@ -2,7 +2,7 @@ import { clsx, type ClassValue } from 'clsx';
 import type { MouseEvent } from 'react';
 import { twMerge } from 'tailwind-merge';
 
-import type { LiveTurnTerms, Project, ProjectSession, QuickSettingsTab, SlashCommand } from '@/shared/types';
+import type { LiveTurnTerms, Project, ProjectSession, SlashCommand } from '@/shared/types';
 
 //----------------- DEPLOYMENT MODE ------------
 
@@ -285,16 +285,6 @@ export const isSkillCommand = (command: SlashCommand): boolean =>
 
 // ---------------------------
 
-//----------------- QUICK SETTINGS PANEL ------------
-
-/** DOM id of a quick settings tab button; pairs with `getQuickSettingsTabPanelId` for aria-controls / aria-labelledby. */
-export const getQuickSettingsTabId = (tab: QuickSettingsTab): string => `quick-settings-tab-${tab}`;
-
-/** DOM id of the tabpanel a quick settings tab controls; pairs with `getQuickSettingsTabId`. */
-export const getQuickSettingsTabPanelId = (tab: QuickSettingsTab): string => `quick-settings-tabpanel-${tab}`;
-
-// ---------------------------
-
 //----------------- LIVE TURNS ------------
 
 const isStringList = (value: unknown): value is string[] =>
@@ -311,8 +301,6 @@ export const parseLiveTurnTerms = (value: unknown): LiveTurnTerms | undefined =>
     !terms
     || typeof terms !== 'object'
     || (terms.effort !== null && typeof terms.effort !== 'string')
-    || typeof terms.bypassPermissions !== 'boolean'
-    || typeof terms.planMode !== 'boolean'
     || !isStringList(terms.allowedTools)
     || !isStringList(terms.disallowedTools)
   ) {
@@ -320,8 +308,6 @@ export const parseLiveTurnTerms = (value: unknown): LiveTurnTerms | undefined =>
   }
   return {
     effort: terms.effort,
-    bypassPermissions: terms.bypassPermissions,
-    planMode: terms.planMode,
     allowedTools: terms.allowedTools,
     disallowedTools: terms.disallowedTools,
   };
@@ -385,3 +371,12 @@ export const formatCompactAge = (
 /** Dates an API credit cycle start (00:00 UTC) as "20 Oct", in UTC so it never shows the day before west of Greenwich. */
 export const formatCreditCycleDay = (at: number): string =>
   new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+// ---------------------------
+
+//----------------- MCP SERVERS ------------
+/**
+ * Whether an MCP server is written and removed by a CloudCLI feature toggle (e.g. the Browser tab) rather than by the
+ * user. Show these read-only, so they are not edited or deleted out of sync with the feature.
+ */
+export const isManagedMcpServer = (serverName: string): boolean => serverName.startsWith('cloudcli-');

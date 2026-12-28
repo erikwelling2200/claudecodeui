@@ -3,7 +3,7 @@ import {
   getStoredAuthToken,
   storeAuthToken,
 } from '@/shared/authToken';
-import type { CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
+import type { ChatSearchScope, CommentAnchor, CommentThreadStatus, GitTarget, LockstepGroup } from '@/shared/types';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
 
@@ -58,6 +58,23 @@ export const authenticatedFetch = (
     return response;
   });
 };
+
+/**
+ * Limit for requests a chat send waits for. The composer ignores Enter while a
+ * send is under way, so a request on a dead connection that never settles would
+ * leave it unresponsive until the page is reloaded.
+ */
+const SEND_REQUEST_TIMEOUT_MS = 30_000;
+
+/** Limit for requests that are repeated on a timer. */
+const POLL_TIMEOUT_MS = 20_000;
+
+/** The slowest upload speed that is still waited for, on top of SEND_REQUEST_TIMEOUT_MS. */
+const MIN_UPLOAD_BYTES_PER_MS = 50;
+
+const formDataBytes = (formData: FormData): number => (
+  [...formData.values()].reduce((total, value) => total + (typeof value === 'string' ? value.length : value.size), 0)
+);
 
 // ─── Request helpers ────────────────────────────────────────────────────────
 // Every endpoint below goes through these so verb, JSON encoding and query
@@ -156,6 +173,13 @@ export function readApiErrorMessage(body: unknown): string | null {
 }
 
 const get = (url: string, options: ApiRequestOptions = {}) => authenticatedFetch(url, options);
+
+/**
+ * A GET that is repeated on a timer. Over plain HTTP the browser opens at most
+ * six connections to the server for all tabs together, so polls that are never
+ * answered would pile up until nothing else, a page reload included, gets through.
+ */
+const poll = (url: string) => get(url, { signal: AbortSignal.timeout(POLL_TIMEOUT_MS) });
 
 const withBody =
   (method: string) =>
@@ -274,13 +298,6 @@ export const api = {
   // a query parameter on the streaming endpoints below.
   cloneProjectProgressUrl: ({ cloneId }: { cloneId: string }) =>
     `/api/projects/clone-progress${query({ cloneId, token: getStoredAuthToken() })}`,
-  searchConversationsUrl: (searchQuery: string, limit = 50) =>
-    `/api/providers/search/sessions${query({
-      q: searchQuery,
-      limit,
-      token: getStoredAuthToken(),
-    })}`,
-
   // Session endpoints. Provider/project metadata are resolved by the backend
   // from the session id.
   // Session deletion mirrors project deletion:
@@ -289,9 +306,12 @@ export const api = {
   deleteSession: (sessionId: string, hardDelete = false, stopProcesses = false) =>
     del(`/api/providers/sessions/${sessionId}${query({ force: hardDelete, stopProcesses })}`),
   getArchivedSessions: () => get('/api/providers/sessions/archived'),
-  // Archived sessions whose messages typed by the user match `searchQuery` (at least 2 characters).
-  searchArchivedSessions: (searchQuery: string, signal?: AbortSignal) =>
-    get(`/api/providers/search/archived-sessions${query({ q: searchQuery })}`, { signal }),
+  // Chats whose title or typed prompts contain `searchQuery` (at least 2 characters). `source` labels the timing metrics.
+  searchChats: (
+    { searchQuery, scope, source, limit = 50 }: { searchQuery: string; scope: ChatSearchScope; source: string; limit?: number },
+    signal?: AbortSignal,
+  ) => get(`/api/providers/search/chats${query({ q: searchQuery, scope, source, limit })}`, { signal }),
+  chatSearchMetrics: () => get('/api/providers/search/chats/metrics'),
   // Resolves one session (by app id or provider-native id) to its metadata and
   // owning project — used when a /session/<id> URL isn't in loaded payloads.
   sessionDetails: (sessionId: string) =>
@@ -324,8 +344,9 @@ export const api = {
   scheduledMessages: {
     list: (sessionId?: string) =>
       get(`/api/scheduled-messages${sessionId ? query({ sessionId }) : ''}`),
-    create: (body: { sessionId: string; content: string; scheduledFor: string; options?: unknown }) =>
+    create: (body: { sessionId: string; content: string; scheduledFor?: string; trigger?: string; options?: unknown }) =>
       post('/api/scheduled-messages', body),
+    triggers: (sessionId: string) => get(`/api/scheduled-messages/triggers${query({ sessionId })}`),
     cancel: (id: string) => del(`/api/scheduled-messages/${encodeURIComponent(id)}`),
   },
 
@@ -361,9 +382,10 @@ export const api = {
   searchFiles: (
     projectId: string,
     searchQuery: string,
-    { limit, type, sessionId }: { limit: number; type: 'file' | 'any' } & FileTreeSessionOptions,
+    // `includeSessionFiles` adds, after the project's results, files outside it that the chat's tools used.
+    { limit, type, sessionId, includeSessionFiles }: { limit: number; type: 'file' | 'any'; includeSessionFiles?: boolean } & FileTreeSessionOptions,
     options: ApiRequestOptions = {},
-  ) => get(`/api/file-tree/projects/${projectId}/files/search${query({ q: searchQuery, limit, type, sessionId })}`, options),
+  ) => get(`/api/file-tree/projects/${projectId}/files/search${query({ q: searchQuery, limit, type, sessionId, includeSessionFiles })}`, options),
   // An EventSource URL: matches stream in while the search runs. A glob can hold
   // commas (`*.{cs,ts}`), so each one is its own `glob` parameter. `rootIndexes`
   // absent searches every project folder.
@@ -507,7 +529,7 @@ export const api = {
     createWorktree: (projectId: string, unit: string, suffix: string, from: string) =>
       post('/api/worktree-claims/worktrees', { project: projectId, unit, suffix, from }),
     job: (jobId: string) => get(`/api/worktree-claims/jobs/${encodeURIComponent(jobId)}`),
-    claims: (sessionId: string) => get(`/api/worktree-claims/claims${query({ session: sessionId })}`),
+    claims: (sessionId: string) => poll(`/api/worktree-claims/claims${query({ session: sessionId })}`),
     release: (unitKey: string, suffix: string) => post('/api/worktree-claims/release', { unit: unitKey, suffix }),
     // The worktrees a chat works in, kept after its locks expire.
     sessionWorktrees: (sessionId: string) => get(`/api/worktree-claims/session-worktrees${query({ session: sessionId })}`),
@@ -517,7 +539,7 @@ export const api = {
     list: (targetKind: string, targetKey: string) => get(`/api/comments${query({ kind: targetKind, key: targetKey })}`),
     // The open threads as plain text for Claude; awaitingOnly keeps the threads where the user wrote last.
     formatForClaude: (targetKind: string, targetKey: string, awaitingOnly: boolean) =>
-      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`),
+      get(`/api/comments/format${query({ kind: targetKind, key: targetKey, awaitingOnly })}`, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
     createThread: (targetKind: string, targetKey: string, anchor: CommentAnchor, body: string) =>
       post('/api/comments/threads', { targetKind, targetKey, anchor, body }),
     reply: (threadId: number, body: string) => post(`/api/comments/threads/${threadId}/messages`, { body }),
@@ -525,8 +547,12 @@ export const api = {
     remove: (threadId: number) => del(`/api/comments/threads/${threadId}`),
   },
 
+  sessionBranches: {
+    list: (sessionId: string) => poll(`/api/session-branches${query({ session: sessionId })}`),
+  },
+
   sessionTasks: {
-    list: (sessionId: string) => get(`/api/session-tasks${query({ session: sessionId })}`),
+    list: (sessionId: string) => poll(`/api/session-tasks${query({ session: sessionId })}`),
   },
 
   // Provider (coding agent) endpoints — models, capabilities, sessions, MCP, skills.
@@ -560,7 +586,7 @@ export const api = {
       initialMessage?: unknown;
       /** Starts the chat without CLAUDE.md, settings, hooks or appended instructions. */
       noContext?: boolean;
-    }) => post('/api/providers/sessions', payload),
+    }) => post('/api/providers/sessions', payload, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
     sessionMessages: (
       sessionId: string,
       pagination: { limit?: number | null; offset?: number } = {},
@@ -626,6 +652,7 @@ export const api = {
   assets: {
     uploadFiles: (formData: FormData, requestId?: string) =>
       authenticatedFetch('/api/assets/files', {
+        signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS + formDataBytes(formData) / MIN_UPLOAD_BYTES_PER_MS),
         method: 'POST',
         headers: requestId ? { 'X-Upload-Request-ID': requestId } : {},
         body: formData,
@@ -674,8 +701,10 @@ export const api = {
     // Appends to the scope's queued message on the server and returns the
     // message that is now queued.
     appendQueuedMessage: (scope: string, queuedMessage: unknown) =>
-      post('/api/user/drafts/queued-message', { scope, queuedMessage }),
-    clearQueuedMessage: (scope: string) => del('/api/user/drafts/queued-message', { scope }),
+      post('/api/user/drafts/queued-message', { scope, queuedMessage }, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
+    // An append for the same chat waits for this one, so it is limited too.
+    clearQueuedMessage: (scope: string) =>
+      del('/api/user/drafts/queued-message', { scope }, { signal: AbortSignal.timeout(SEND_REQUEST_TIMEOUT_MS) }),
   },
 
   // Server-side settings: API keys, stored credentials, notifications, web push
@@ -768,10 +797,8 @@ export const api = {
 
   // Claude plan limits shown at the bottom of the sidebar
   usage: {
-    get: () => get('/api/usage'),
+    get: () => poll('/api/usage'),
     refresh: () => post('/api/usage/refresh'),
-    startLogin: () => post('/api/usage/login'),
-    completeLogin: (code: string) => post('/api/usage/login/complete', { code }),
     claudeApiKey: () => get('/api/usage/claude-api-key'),
     saveClaudeApiKey: (key: string) => put('/api/usage/claude-api-key', { key }),
     removeClaudeApiKey: () => del('/api/usage/claude-api-key'),

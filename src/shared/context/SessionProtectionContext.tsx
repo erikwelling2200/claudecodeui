@@ -4,13 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from 'react';
 import type { ReactNode } from 'react';
 
 import {
   useSessionProtection,
 } from '@/shared/hooks/useSessionProtection';
-import type { BackgroundTaskSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, SessionActivity, SessionActivityMap, SyncProcessingSessions } from '@/shared/types';
+import type { BackgroundTaskSummary, GetSessionActivity, IsSessionProcessing, MarkSessionBackground, MarkSessionIdle, MarkSessionProcessing, PendingPromptMap, SessionActivity, SessionActivityMap, SyncProcessingSessions } from '@/shared/types';
 import { api } from '@/shared/api';
 import { parseLiveTurnTerms } from '@/shared/utils';
 
@@ -22,6 +23,7 @@ type RunningSessionApiItem = {
   background?: unknown;
   tasks?: unknown;
   liveTurn?: unknown;
+  pendingPromptIds?: unknown;
 };
 
 type RunningSessionsApiPayload = {
@@ -43,6 +45,7 @@ const SessionProtectionStateContext = createContext<SessionActivityMap | null>(n
 const SessionProtectionActionsContext = createContext<SessionProtectionActions | null>(null);
 const BusySessionIdsContext = createContext<ReadonlySet<string> | null>(null);
 const BackgroundSessionIdsContext = createContext<ReadonlySet<string> | null>(null);
+const PolledPromptsContext = createContext<PendingPromptMap | null>(null);
 
 /**
  * The set of session ids whose activity passes `include`, with a stable
@@ -87,6 +90,25 @@ const parseStartedAt = (value: unknown): number | undefined => {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : undefined;
 };
+
+/** The prompts the poll reports, as request id to session id. */
+const parsePendingPrompts = (sessions: RunningSessionApiItem[]): Map<string, string> => {
+  const prompts = new Map<string, string>();
+  for (const { sessionId, pendingPromptIds } of sessions) {
+    if (typeof sessionId !== 'string' || !sessionId || !Array.isArray(pendingPromptIds)) {
+      continue;
+    }
+    for (const requestId of pendingPromptIds) {
+      if (typeof requestId === 'string' && requestId) {
+        prompts.set(requestId, sessionId);
+      }
+    }
+  }
+  return prompts;
+};
+
+const samePrompts = (left: PendingPromptMap, right: PendingPromptMap): boolean =>
+  left.size === right.size && [...left].every(([requestId, sessionId]) => right.get(requestId) === sessionId);
 
 /** The poll's task list, kept only when every entry has the shape the indicator reads. */
 const parseBackgroundTasks = (value: unknown): BackgroundTaskSummary[] | undefined => {
@@ -133,6 +155,7 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
     isSessionProcessing,
     getSessionActivity,
   } = useSessionProtection();
+  const [polledPrompts, setPolledPrompts] = useState<PendingPromptMap>(new Map());
 
   const refreshRunningSessions = useCallback(async () => {
     try {
@@ -143,6 +166,9 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
 
       const payload = (await response.json()) as RunningSessionsApiPayload;
       const sessions = Array.isArray(payload.data?.sessions) ? payload.data.sessions : [];
+
+      const prompts = parsePendingPrompts(sessions);
+      setPolledPrompts((previous) => (samePrompts(previous, prompts) ? previous : prompts));
 
       syncProcessingSessions(
         sessions
@@ -206,9 +232,11 @@ export function SessionProtectionProvider({ children }: { children: ReactNode })
     <SessionProtectionActionsContext.Provider value={actions}>
       <BusySessionIdsContext.Provider value={busySessionIds}>
         <BackgroundSessionIdsContext.Provider value={backgroundSessionIds}>
-          <SessionProtectionStateContext.Provider value={processingSessions}>
-            {children}
-          </SessionProtectionStateContext.Provider>
+          <PolledPromptsContext.Provider value={polledPrompts}>
+            <SessionProtectionStateContext.Provider value={processingSessions}>
+              {children}
+            </SessionProtectionStateContext.Provider>
+          </PolledPromptsContext.Provider>
         </BackgroundSessionIdsContext.Provider>
       </BusySessionIdsContext.Provider>
     </SessionProtectionActionsContext.Provider>
@@ -239,6 +267,15 @@ export function useBackgroundSessionIdSet(): ReadonlySet<string> {
     throw new Error('useBackgroundSessionIdSet must be used within SessionProtectionProvider');
   }
   return backgroundSessionIds;
+}
+
+/** Prompts waiting for the user in any session, as of the last poll; its identity changes only when they do. */
+export function usePolledPrompts(): PendingPromptMap {
+  const polledPrompts = useContext(PolledPromptsContext);
+  if (!polledPrompts) {
+    throw new Error('usePolledPrompts must be used within SessionProtectionProvider');
+  }
+  return polledPrompts;
 }
 
 export function useProcessingSessions(): SessionActivityMap {

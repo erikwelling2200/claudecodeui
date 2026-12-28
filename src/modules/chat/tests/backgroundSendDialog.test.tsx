@@ -4,14 +4,18 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@/modules/i18n';
 import BackgroundSendDialog from '@/modules/chat/composer/BackgroundSendDialog';
 
-const PROMPT = { work: ['Workflow frontend-architecture-audit', 'Agent Survey the repo'] };
+const PROMPT = {
+  work: ['Workflow frontend-architecture-audit', 'Agent Survey the repo'],
+  reason: 'The process was started with effort high, and this message uses medium.',
+};
 
 describe('the background-work send dialog', () => {
-  it('lists the work and focuses Cancel on open, so an accidental Enter cancels', async () => {
+  it('lists the work and why it would stop, and focuses Cancel on open, so an accidental Enter cancels', async () => {
     render(<BackgroundSendDialog prompt={PROMPT} onResolve={() => {}} />);
 
     expect(screen.getByText('Workflow frontend-architecture-audit')).toBeTruthy();
     expect(screen.getByText('Agent Survey the repo')).toBeTruthy();
+    expect(screen.getByText(PROMPT.reason)).toBeTruthy();
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
     });

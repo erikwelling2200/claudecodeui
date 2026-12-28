@@ -11,8 +11,10 @@ import {
   dispatchDueScheduledMessages,
   dispatchQueuedMessages,
   initializeScheduledMessageDispatcher,
+  rescheduleCacheExpiryMessages,
   runDispatchPass,
 } from '@/modules/scheduled-messages/services/scheduled-message-dispatcher.service.js';
+import { closeLimitContinue, initializeLimitContinue } from '@/modules/scheduled-messages/services/limit-continue.service.js';
 import { scheduledMessagesService } from '@/modules/scheduled-messages/services/scheduled-messages.service.js';
 import { chatRunRegistry, connectedClients } from '@/modules/websocket/index.js';
 
@@ -642,6 +644,45 @@ test('scheduling validates its input', async () => {
   });
 });
 
+test('a cache-expiry message is refused when the server knows of no cache for the chat', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    assert.throws(
+      () => scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'hi', trigger: 'cache_expiry' }),
+      (error: Error & { code?: string }) => error.code === 'NO_CACHE_EXPIRY',
+    );
+    assert.throws(
+      () => scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'hi', trigger: 'whenever' }),
+      (error: Error & { code?: string }) => error.code === 'INVALID_SCHEDULE_TRIGGER',
+    );
+  });
+});
+
+test('a cache-expiry message goes two minutes before the hour, and every turn moves it along', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    chatRunRegistry.startRun({ appSessionId: SESSION_ID, provider: 'claude', providerSessionId: null, connection: null, userId });
+    const before = Date.now();
+    const scheduled = scheduledMessagesService.schedule({ userId, sessionId: SESSION_ID, content: 'keep going', trigger: 'cache_expiry' });
+    const timed = scheduledMessagesService.schedule({
+      userId,
+      sessionId: SESSION_ID,
+      content: 'at a fixed time',
+      scheduledFor: new Date(before + 10 * 60_000).toISOString(),
+    });
+
+    assert.equal(scheduled.trigger, 'cache_expiry');
+    const lead = Date.parse(scheduled.scheduledFor) - before;
+    assert.ok(lead >= 58 * 60_000 && lead < 58 * 60_000 + 5_000, `scheduled ${lead} ms out`);
+
+    const settledAt = before + 30 * 60_000;
+    rescheduleCacheExpiryMessages(SESSION_ID, settledAt);
+    const [first, second] = scheduledMessagesService.listForSession(userId, SESSION_ID);
+    assert.equal(first.id, timed.id);
+    assert.equal(first.scheduledFor, timed.scheduledFor);
+    assert.equal(second.id, scheduled.id);
+    assert.equal(Date.parse(second.scheduledFor), settledAt + 58 * 60_000);
+  });
+});
+
 // The composer banner is read over REST, so these announcements are the only
 // way an open tab learns that its list changed without it doing anything
 // (#1546): the banner of a message the timer had already sent stayed up until
@@ -909,5 +950,31 @@ test('a session\'s next due message stays pending while its earlier send is goin
     // The earlier pass sends it right after the first, not a poll later.
     assert.deepEqual(started, ['first', 'second']);
     assert.equal(await dispatchDueScheduledMessages(runtime), 0);
+  });
+});
+
+test('a chat stopped by a plan limit that nothing else can take is continued once that limit resets', async () => {
+  await withIsolatedDatabase(async (userId) => {
+    const resetsAt = Date.now() + 60 * 60_000;
+    let emit: ((event: { type: 'limit-hit' | 'subscription-back'; sessionId: string; accountId: string }) => void) | undefined;
+    const billing = {
+      onSwitch: (listener: typeof emit) => { emit = listener; return () => { emit = undefined; }; },
+      resolve: () => ({ mode: 'subscription', account: { id: 'login', label: 'Claude login', token: null } }),
+      currentLimit: () => ({ kind: 'five_hour', resetsAt }),
+    } as never;
+
+    initializeLimitContinue(createRuntime([]), billing);
+    try {
+      emit?.({ type: 'limit-hit', sessionId: SESSION_ID, accountId: 'login' });
+      emit?.({ type: 'limit-hit', sessionId: SESSION_ID, accountId: 'login' });
+    } finally {
+      closeLimitContinue();
+    }
+
+    const scheduled = scheduledMessagesService.listForSession(userId, SESSION_ID);
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].content, 'continue');
+    assert.equal(scheduled[0].status, 'pending');
+    assert.equal(new Date(scheduled[0].scheduledFor).getTime(), resetsAt + 60_000);
   });
 });

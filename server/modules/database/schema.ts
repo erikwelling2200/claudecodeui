@@ -128,6 +128,9 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     -- UTC. The client sends an absolute instant so the schedule does not move
     -- when the user changes time zone between scheduling and firing.
     scheduled_for DATETIME NOT NULL,
+    -- time | cache_expiry | usage_reset. The last two keep scheduled_for as
+    -- their current estimate, so the due-message poll needs no special case.
+    trigger_kind TEXT NOT NULL DEFAULT 'time',
     -- pending | sent | failed | cancelled
     status TEXT NOT NULL DEFAULT 'pending',
     -- Why a failed one failed, shown next to it in the composer.
@@ -293,6 +296,22 @@ CREATE TABLE IF NOT EXISTS session_worktrees (
 `;
 
 /**
+ * The branch a chat last edited a file or committed on, per repository. A row
+ * is written by the Claude runtime after each edit or commit, so it outlives
+ * the branch being checked out and says where the chat's work landed.
+ */
+export const SESSION_BRANCHES_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS session_branches (
+    session_id TEXT NOT NULL,
+    repo_path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (session_id, repo_path),
+    FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+);
+`;
+
+/**
  * Review comments anchored to a passage of a document. \`target_kind\` says
  * what the document is ('plan': a chat's plan, keyed by session id; 'file': a
  * file, keyed by absolute path) and \`anchor_json\` holds a text-quote anchor
@@ -453,6 +472,8 @@ ${USER_PREFERENCES_TABLE_SCHEMA_SQL}
 ${SESSION_DRAFTS_TABLE_SCHEMA_SQL}
 
 ${SESSION_WORKTREES_TABLE_SCHEMA_SQL}
+
+${SESSION_BRANCHES_TABLE_SCHEMA_SQL}
 
 ${SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL}
 

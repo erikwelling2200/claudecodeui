@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FolderOpen, Globe, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +54,10 @@ const getScopeDescription = (scope: McpScope, mode: McpFormMode, t: TranslateFn)
     : t('mcpForm.scopes.projectDesc');
 };
 
-/** Rendered by McpServers to add or edit an MCP server, in both provider and global (all providers) mode. */
+/**
+ * Rendered by McpServers to add or edit an MCP server, in both provider and global (all providers) mode, and by
+ * chat's CommandResultModal to add one from the `/mcp` window.
+ */
 export default function McpServerFormModal({
   provider,
   mode = 'provider',
@@ -96,6 +100,19 @@ export default function McpServerFormModal({
       : undefined,
     onSubmit,
   });
+
+  // On window, so Escape closes this form before the dialog underneath sees it on document.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [onClose]);
 
   const providerName = MCP_PROVIDER_NAMES[provider];
   const modalTitle = title ?? (isEditing ? t('mcpForm.title.edit') : t('mcpForm.title.add'));

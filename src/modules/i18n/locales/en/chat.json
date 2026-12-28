@@ -127,7 +127,10 @@
     "viewPlan": "📋 View implementation plan",
     "title": "Implementation Plan",
     "askClaudeAboutComments": "Ask Claude to read comments ({{count}})",
-    "commentCounts": "{{open}} open · {{resolved}} resolved"
+    "commentCounts": "{{open}} open · {{resolved}} resolved",
+    "revisionRequested": "Revision requested",
+    "revisionComments_one": "{{count}} comment",
+    "revisionComments_other": "{{count}} comments"
   },
   "usageLimit": {
     "resetAt": "Claude usage limit reached. Your limit will reset at **{{time}} {{timezone}}** - {{date}}"
@@ -197,6 +200,8 @@
     "keepCacheWarmStoppedByMiss": "Stopped at {{time}}: the ping missed the cache ({{read}} cached, {{written}} written). Click to keep warm again",
     "clearInput": "Clear input",
     "scrollToBottom": "Scroll to bottom",
+    "previousPrompt": "Previous prompt",
+    "nextPrompt": "Next prompt",
     "queue": {
       "sendNext": "Queue next message",
       "append": "Add to queued message",
@@ -343,7 +348,14 @@
       "count": "{{count}} tasks",
       "prompt": {
         "title": "This session still has background work running",
-        "description": "A new message starts a new turn, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
+        "description": "Sending now starts a new process, which stops that work; anything it has not reported yet is lost. Queue the message to send it when the work finishes.",
+        "reason": {
+          "edit": "Editing an earlier message needs a new process.",
+          "noLiveProcess": "The process running this work cannot take a new message right now.",
+          "effort": "The process was started with effort {{launched}}, and this message uses {{requested}}.",
+          "allowedToolsRemoved": "The process was started allowing {{count}} tools this message does not allow: {{tools}}.",
+          "deniedToolsChanged": "This message denies other tools than the process was started with ({{added}} more, {{removed}} fewer): {{tools}}."
+        },
         "cancel": "Cancel",
         "queue": "Queue",
         "sendAnyway": "Send anyway"
@@ -412,7 +424,11 @@
       "480": "In 8 hours",
       "1440": "Tomorrow"
     },
+    "beforeCacheExpires": "Before the cache expires",
+    "afterUsageResets": "After session usage resets",
     "pending": "Scheduled for {{when}}",
+    "pendingCacheExpiry": "Before the cache expires, {{when}}",
+    "pendingUsageReset": "After session usage resets, {{when}}",
     "failed": "Not sent — {{reason}}",
     "cancel": "Cancel scheduled message",
     "dismiss": "Dismiss failure notice"
@@ -464,6 +480,12 @@
       "submitCallback": "Finish",
       "reconnectAll": "Reconnect failed",
       "refresh": "Refresh",
+      "add": "Add server",
+      "remove": "Remove {{name}}",
+      "connectsNextMessage": "Connects with the next message",
+      "connectsNextStart": "Connects when the chat's process next starts",
+      "disconnectsNextMessage": "Disconnects with the next message",
+      "disconnectsNextStart": "Disconnects when the chat's process next stops",
       "tools_one": "{{count}} tool",
       "tools_other": "{{count}} tools",
       "summary": "{{connected}} of {{total}} connected",
@@ -472,7 +494,9 @@
         "failed": "Failed",
         "needs-auth": "Needs auth",
         "pending": "Connecting",
-        "disabled": "Disabled"
+        "disabled": "Disabled",
+        "notStarted": "Not started",
+        "removed": "Removed"
       }
     },
     "modalMeta": {
@@ -527,6 +551,7 @@
     "line": "Line",
     "arrow": "Arrow",
     "rectangle": "Rectangle",
+    "blur": "Blur",
     "text": "Text",
     "undo": "Undo (Ctrl+Z)",
     "clear": "Clear drawing",

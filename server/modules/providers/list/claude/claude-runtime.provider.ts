@@ -41,7 +41,8 @@ import {
   notifyUserIfEnabled
 } from '@/modules/notifications/index.js';
 import { sessionHistoryCache } from '@/modules/providers/services/session-history-cache.service.js';
-import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
+import { recordSessionBranchFromToolUse } from '@/modules/session-branches/index.js';
+import { API_KEY_ACCOUNT_ID, applyClaudeBillingEnv, claudeAccounts, claudeBilling, claudeBillingAccountId } from '@/modules/usage/index.js';
 import type { ClaudeBilling } from '@/modules/usage/index.js';
 import {
   getReportedClaudeContextWindow,
@@ -513,6 +514,11 @@ function readCredentialEnv(env: NodeJS.ProcessEnv | undefined): string {
   return JSON.stringify([env?.ANTHROPIC_API_KEY ?? null, env?.ANTHROPIC_AUTH_TOKEN ?? null, env?.CLAUDE_CODE_OAUTH_TOKEN ?? null]);
 }
 
+/** The subscription whose token a run is launched with; null on this PC's own login, which the CLI renews itself. */
+function readTokenAccountId(billing: ClaudeBilling): string | null {
+  return billing.mode === 'subscription' && billing.account.token ? billing.account.id : null;
+}
+
 // Tools plan mode lets through without a prompt, on top of the user's own allow list. Naming the chat changes nothing in
 // the project, and every first message asks for it, so plan mode must not turn it into a prompt.
 const PLAN_MODE_TOOLS = [
@@ -609,6 +615,8 @@ export function mapCliOptionsToSDK(options: AnyRecord = {}) {
   if (sdkPermissionMode !== 'default') {
     sdkOptions.permissionMode = sdkPermissionMode;
   }
+  // Only makes bypass available: without it the CLI refuses to switch a running process into bypass.
+  sdkOptions.allowDangerouslySkipPermissions = true;
 
   // Plan mode's extra tools are added by the run itself, which has to be able
   // to take them back out when the mode changes mid-run.
@@ -1271,12 +1279,8 @@ function createHeldPromptStream(messages: unknown[]) {
  */
 function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
   const settings = options.toolsSettings || {};
-  const { permissionMode } = options;
   return {
     effort: typeof options.effort === 'string' && options.effort !== 'default' ? options.effort : null,
-    bypassPermissions: permissionMode === 'bypassPermissions'
-      || (Boolean(settings.skipPermissions) && permissionMode !== 'plan'),
-    planMode: permissionMode === 'plan',
     allowedTools: [...(settings.allowedTools || [])],
     disallowedTools: [...(settings.disallowedTools || [])],
   };
@@ -1284,12 +1288,12 @@ function readLiveTurnTerms(options: AnyRecord): LiveTurnTerms {
 
 /**
  * Whether a turn with `next` terms behaves the same in a process launched
- * with `launch` terms. The model and the other permission modes are applied
- * through the query's setters; what is compared here is what only a launch
- * can set:
+ * with `launch` terms. The model and every permission mode are applied
+ * through the query's setters (bypass too, since every process is launched
+ * with `allowDangerouslySkipPermissions`, and the permission callback grants
+ * plan mode's tools to a process that switches into it); what is compared
+ * here is what only a launch can set:
  * - effort, which the CLI takes as a flag,
- * - bypass, which the CLI only enters when launched into it,
- * - plan, which adds its tools to the launch's allowed list,
  * - the tool lists, which the CLI enforces from its flags. Allowing more is
  *   fine: an added rule also lives in Claude's settings file, which the
  *   running CLI reloads, and until it does the call is merely asked about
@@ -1303,8 +1307,6 @@ function liveTurnTermsAccept(launch: LiveTurnTerms, next: LiveTurnTerms): boolea
   const allowed = new Set(next.allowedTools);
   const denied = new Set(next.disallowedTools);
   return launch.effort === next.effort
-    && launch.bypassPermissions === next.bypassPermissions
-    && launch.planMode === next.planMode
     && launch.allowedTools.every((tool) => allowed.has(tool))
     && new Set(launch.disallowedTools).size === denied.size
     && launch.disallowedTools.every((tool) => denied.has(tool));
@@ -1559,6 +1561,7 @@ async function queryClaudeSDK(
   let queryInstance: ClaudeQuery | null = null;
   // Looks for a subscription earlier in the order than the one this run bills to.
   let subscriptionBackTimer: ReturnType<typeof setInterval> | null = null;
+  let stopFollowingToken: (() => void) | null = null;
 
   try {
     const resolvedModel = await context.resolveResumeModel(sessionId, options.model);
@@ -1841,6 +1844,22 @@ async function queryClaudeSDK(
           return { hookSpecificOutput: { hookEventName: 'PermissionDenied', retry: true } };
         }]
       }],
+      // Not awaited: reading the branch runs git, and the turn should not wait on the sidebar.
+      PostToolUse: [{
+        matcher: 'Edit|MultiEdit|Write|NotebookEdit|Bash',
+        hooks: [async (input: AnyRecord) => {
+          const sessionKeyForBranch = sessionId || capturedSessionId;
+          if (sessionKeyForBranch && typeof input?.tool_name === 'string') {
+            recordSessionBranchFromToolUse(sessionKeyForBranch, {
+              toolName: input.tool_name,
+              toolInput: input.tool_input,
+              toolResponse: input.tool_response,
+              cwd: typeof input.cwd === 'string' ? input.cwd : sdkOptions.cwd || process.cwd(),
+            }).catch((error: unknown) => console.warn('[SessionBranches] Could not record a branch:', error));
+          }
+          return {};
+        }]
+      }],
       Notification: [{
         matcher: '',
         hooks: [async (input: AnyRecord) => {
@@ -1981,6 +2000,14 @@ async function queryClaudeSDK(
       return { behavior: 'deny', message: decision.message ?? 'User denied tool use' };
     };
 
+    // Changes when the running process is moved to another subscription.
+    let tokenAccountId = readTokenAccountId(billing);
+    // The token may have been renewed, and so revoked, since the billing was resolved.
+    const currentToken = tokenAccountId ? claudeAccounts.token(tokenAccountId) : null;
+    if (currentToken) {
+      sdkOptions.env = { ...sdkOptions.env, CLAUDE_CODE_OAUTH_TOKEN: currentToken };
+    }
+
     // The SDK's own `query`, unless the caller supplies one (tests script the
     // stream to drive the hold logic below without a CLI process).
     const createQuery = context.createQuery ?? query;
@@ -2019,6 +2046,17 @@ async function queryClaudeSDK(
     const launchMcpServers = JSON.stringify(sdkOptions.mcpServers ?? null);
     const launchCwd = sdkOptions.cwd ?? null;
     const launchCredential = readCredentialEnv(sdkOptions.env);
+    // The CLI applies this stdin message to its own environment without a turn, so its next request, and those of its
+    // subagents, use the new token.
+    const pushToken = (accessToken: string) => {
+      pushPrompt([{ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: accessToken } }]);
+    };
+    if (tokenAccountId) {
+      stopFollowingToken = claudeAccounts.onTokenChange((accountId, accessToken) => {
+        if (accountId !== tokenAccountId) return;
+        pushToken(accessToken);
+      });
+    }
     // Whether this process bills to an API key: launched on one, or handed one by settings.json, which the CLI
     // reads itself and the env cannot override. The CLI states its source on `init`.
     let billedToKey = billing.mode === 'api_key';
@@ -2028,6 +2066,18 @@ async function queryClaudeSDK(
     let lastRateLimitInfo: AnyRecord | null = null;
     // The subscription this process bills to, or `api` for the key; a key from settings.json counts once `init` names it.
     let launchAccount = claudeBillingAccountId(billing);
+    // Whether this process can be moved to the subscription `target` bills to without a restart: both have a token.
+    const canMoveTo = (target: ClaudeBilling) => !billedToKey && tokenAccountId !== null && readTokenAccountId(target) !== null;
+    // Moves the running process, its subagents included, to the subscription `target` bills to.
+    const moveTo = (target: ClaudeBilling) => {
+      if (target.mode !== 'subscription' || !target.account.token || target.account.id === tokenAccountId) return;
+      tokenAccountId = target.account.id;
+      launchAccount = target.account.id;
+      // The last word on limits was about the account this process has left.
+      lastRateLimitInfo = null;
+      // Renewed since `target` was resolved, its token there is revoked.
+      pushToken(claudeAccounts.token(target.account.id) ?? target.account.token);
+    };
     // Main-thread tool calls without a result yet. A process waits for none to be running before it stops for a
     // better subscription, so a build or a test run is never cut off.
     const runningToolUses = new Set<string>();
@@ -2047,6 +2097,13 @@ async function queryClaudeSDK(
     // order is looked at again every minute rather than at one known reset.
     subscriptionBackTimer = setInterval(() => {
       if (subscriptionBackDue || !launchAccount || !claudeBilling.betterAccountAvailable(launchAccount)) return;
+      const target = claudeBilling.resolve();
+      if (canMoveTo(target)) {
+        const key = sessionKey();
+        // An idle process spends nothing, and its next turn starts one with the other account's connectors.
+        if (!betweenTurns || (key && backgroundWork.hasOutstanding(key))) moveTo(target);
+        return;
+      }
       subscriptionBackDue = true;
       checkSubscriptionBack();
     }, SUBSCRIPTION_CHECK_MS);
@@ -2083,10 +2140,12 @@ async function queryClaudeSDK(
           && JSON.stringify(next.settings ?? null) === launchSettings
           && JSON.stringify(turn.mcpServers ?? null) === launchMcpServers
           && (!turn.providerSessionId || turn.providerSessionId === capturedSessionId)
-          // A billing switch needs a new process, unless that would end background work still running in this one. A
-          // process on a subscription at its limit cannot reach the model at all, so it is replaced anyway.
-          && (readCredentialEnv(next.env) === launchCredential
-            || (backgroundWork.hasOutstanding(sessionKey()!) && !(launchAccount && claudeBilling.accountBlocked(launchAccount))));
+          // A billing switch needs a new process, unless that would end background work still running in this one; then
+          // the process is moved to the other subscription. Where it cannot be moved it stays as it is, except on a
+          // subscription at its limit: that cannot reach the model at all, so the process is replaced anyway.
+          // Renewed tokens are pushed into this process, so on the same subscription it already has the current one.
+          && ((tokenAccountId !== null ? readTokenAccountId(turn.billing) === tokenAccountId : readCredentialEnv(next.env) === launchCredential)
+            || (backgroundWork.hasOutstanding(sessionKey()!) && (canMoveTo(turn.billing) || !(launchAccount && claudeBilling.accountBlocked(launchAccount)))));
         if (!sameLaunch) {
           return null;
         }
@@ -2157,6 +2216,7 @@ async function queryClaudeSDK(
         }
 
         const settled = new Promise<void>((resolve) => { settleDeliveredTurn = resolve; });
+        if (canMoveTo(turn.billing)) moveTo(turn.billing);
         pushPrompt(trackPrompt(turn.messages));
         return { settled };
       },
@@ -2644,6 +2704,7 @@ async function queryClaudeSDK(
     if (subscriptionBackTimer) {
       clearInterval(subscriptionBackTimer);
     }
+    stopFollowingToken?.();
     // Always close stdin — otherwise an aborted or failed run leaves the CLI
     // process (and its MCP servers) alive until the server exits.
     releasePromptStream();
@@ -3069,7 +3130,7 @@ function getActiveClaudeSDKSessions() {
  * @returns {Array} Array of pending permission request objects
  */
 function getPendingApprovalsForSession(sessionId: string) {
-  const pending: AnyRecord[] = [];
+  const pending: Array<AnyRecord & { requestId: string }> = [];
   for (const [requestId, resolver] of pendingToolApprovals.entries()) {
     if (resolver._sessionId === sessionId) {
       pending.push({

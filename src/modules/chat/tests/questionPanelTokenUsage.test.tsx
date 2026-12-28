@@ -80,6 +80,7 @@ const props = (overrides: Partial<Props>): Props => ({
   onCancelEditMessage: () => undefined,
   scheduledMessages: [],
   onScheduleMessage: () => undefined,
+  onLoadScheduleTriggerTimes: async () => ({ cacheExpiry: null, usageReset: null }),
   onCancelScheduledMessage: () => undefined,
   onEditQueuedDraft: () => undefined,
   onDeleteQueuedDraft: () => undefined,

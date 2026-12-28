@@ -237,6 +237,8 @@ export function useChatRealtimeHandlers({
         case 'scheduled_messages_changed':
         // Owned by useSessionWorktrees, which reads the chat's worktrees again.
         case 'session_worktrees_changed':
+        // Owned by useCommentThreads, which reads the document's threads again.
+        case 'comments_changed':
           return;
 
         // A message sent mid-turn, waiting for the CLI to take it. Shown by

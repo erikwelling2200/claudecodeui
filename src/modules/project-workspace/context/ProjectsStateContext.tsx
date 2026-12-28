@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 import { useProjectsState } from '@/modules/project-workspace/hooks/useProjectsState';
+import { usePolledPrompts } from '@/shared/context/SessionProtectionContext';
 import type { IsSessionProcessing,ServerEvent } from '@/shared/types';
 
 type ProjectsState = ReturnType<typeof useProjectsState>;
@@ -29,11 +30,6 @@ type ProjectMainState = Pick<
   | 'renameSession'
 >;
 
-type ProjectCommandState = Pick<
-  ProjectsState,
-  'selectedProject' | 'handleNewSession' | 'openSettings' | 'setActiveTab'
->;
-
 type ProjectEffectsState = Pick<
   ProjectsState,
   'openSettings' | 'refreshProjectsSilently' | 'setActiveTab' | 'setSidebarOpen' | 'attentionSessionIds' | 'unreadSessionIds'
@@ -55,7 +51,6 @@ type ProjectsStateProviderProps = {
 
 const ProjectSidebarContext = createContext<ProjectSidebarState | null>(null);
 const ProjectMainContext = createContext<ProjectMainState | null>(null);
-const ProjectCommandContext = createContext<ProjectCommandState | null>(null);
 const ProjectEffectsContext = createContext<ProjectEffectsState | null>(null);
 const ProjectActiveSessionContext = createContext<ProjectActiveSessionState | null>(null);
 
@@ -76,6 +71,7 @@ export function ProjectsStateProvider({
     sendMessage,
     isMobile,
     isSessionProcessing,
+    polledPrompts: usePolledPrompts(),
   });
 
   const sidebarState = useMemo<ProjectSidebarState>(
@@ -120,16 +116,6 @@ export function ProjectsStateProvider({
     ],
   );
 
-  const commandState = useMemo<ProjectCommandState>(
-    () => ({
-      selectedProject: state.selectedProject,
-      handleNewSession: state.handleNewSession,
-      openSettings: state.openSettings,
-      setActiveTab: state.setActiveTab,
-    }),
-    [state.handleNewSession, state.openSettings, state.selectedProject, state.setActiveTab],
-  );
-
   const effectsState = useMemo<ProjectEffectsState>(
     () => ({
       openSettings: state.openSettings,
@@ -156,15 +142,13 @@ export function ProjectsStateProvider({
 
   return (
     <ProjectEffectsContext.Provider value={effectsState}>
-      <ProjectCommandContext.Provider value={commandState}>
-        <ProjectMainContext.Provider value={mainState}>
-          <ProjectSidebarContext.Provider value={sidebarState}>
-            <ProjectActiveSessionContext.Provider value={activeSessionState}>
-              {children}
-            </ProjectActiveSessionContext.Provider>
-          </ProjectSidebarContext.Provider>
-        </ProjectMainContext.Provider>
-      </ProjectCommandContext.Provider>
+      <ProjectMainContext.Provider value={mainState}>
+        <ProjectSidebarContext.Provider value={sidebarState}>
+          <ProjectActiveSessionContext.Provider value={activeSessionState}>
+            {children}
+          </ProjectActiveSessionContext.Provider>
+        </ProjectSidebarContext.Provider>
+      </ProjectMainContext.Provider>
     </ProjectEffectsContext.Provider>
   );
 }
@@ -182,10 +166,6 @@ export function useProjectSidebarState(): ProjectSidebarState {
 
 export function useProjectMainState(): ProjectMainState {
   return useRequiredProjectContext(useContext(ProjectMainContext), 'useProjectMainState');
-}
-
-export function useProjectCommandState(): ProjectCommandState {
-  return useRequiredProjectContext(useContext(ProjectCommandContext), 'useProjectCommandState');
 }
 
 export function useProjectEffectsState(): ProjectEffectsState {

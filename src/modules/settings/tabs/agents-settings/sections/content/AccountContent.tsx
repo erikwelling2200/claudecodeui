@@ -165,7 +165,8 @@ export default function AccountContent({ agent, authStatus, onLogin }: AccountCo
             subtextClass={config.subtextClass}
           />
 
-          {authStatus.method !== 'api_key' && (
+          {/* A signed-in Claude is managed from the Subscriptions list; re-running `claude /login` there swaps the machine login. */}
+          {authStatus.method !== 'api_key' && !(agent === 'claude' && authStatus.authenticated) && (
             <div className="border-t border-border/50 pt-4">
               <div className="flex items-center justify-between">
                 <div>

@@ -46,6 +46,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
       },
       // The account view's fallback-key section; not what these tests are about.
       usage: {
+        claudeAccounts: () => new Promise<Response>(() => {}),
         claudeApiKey: () => new Promise<Response>(() => {}),
         claudeCredit: () => new Promise<Response>(() => {}),
         workdayPing: () => new Promise<Response>(() => {}),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { api } from '@/shared/api';
+import { usePastedFilePath } from '@/shared/hooks/usePastedFilePath';
 import type { FileSearchResult, FileTreeNode } from '@/shared/types';
 import { FILE_TREE_SEARCH_DEBOUNCE_MS, FILE_TREE_SEARCH_LIMIT } from '@/modules/file-tree/constants';
 import { buildSearchResultTree, collectDirectoryPaths } from '@/modules/file-tree/utils/fileTreeUtils';
@@ -81,10 +82,15 @@ export function useFileTreeSearch({
     };
   }, [projectId, sessionId, query]);
 
-  const resultTree = useMemo(
-    () => (query && results ? buildSearchResultTree(results, files) : null),
-    [files, query, results],
-  );
+  const pastedFile = usePastedFilePath(projectId, sessionId, query, enabled);
+
+  const resultTree = useMemo(() => {
+    if (!query || !results) return null;
+    const tree = buildSearchResultTree(results, files);
+    if (!pastedFile || results.some((result) => result.path === pastedFile.path)) return tree;
+    // A file outside the project's folders has no place in the tree, so it sits below them under its full path.
+    return [...tree, { name: pastedFile.path, path: pastedFile.path, type: 'file' as const }];
+  }, [files, pastedFile, query, results]);
 
   const visibleExpandedDirs = useMemo(() => {
     if (!resultTree) return expandedDirs;

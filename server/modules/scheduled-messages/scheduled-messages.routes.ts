@@ -42,6 +42,15 @@ router.get(
   }),
 );
 
+// When "before the cache expires" and "after the session usage resets" would send right now, for the composer's menu.
+router.get(
+  '/triggers',
+  asyncHandler(async (req: Request, res: Response) => {
+    readUserId(req);
+    res.json(createApiSuccessResponse(scheduledMessagesService.triggerTimes(readString(req.query.sessionId, 'sessionId'))));
+  }),
+);
+
 router.post(
   '/',
   asyncHandler(async (req: Request, res: Response) => {
@@ -51,7 +60,9 @@ router.post(
       sessionId: readString(body.sessionId, 'sessionId'),
       content: readString(body.content, 'content'),
       options: body.options,
-      scheduledFor: readString(body.scheduledFor, 'scheduledFor'),
+      ...(typeof body.trigger === 'string' && body.trigger !== 'time'
+        ? { trigger: body.trigger }
+        : { scheduledFor: readString(body.scheduledFor, 'scheduledFor') }),
     });
     res.status(201).json(createApiSuccessResponse(result));
   }),

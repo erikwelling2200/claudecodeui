@@ -5,6 +5,7 @@ import { Button, Input } from '@/shared/ui';
 import { CLOUDCLI_WORDMARK_FONT_FAMILY } from '@/shared/constants';
 import { IS_PLATFORM, cn } from '@/shared/utils';
 import type { SidebarSearchMode } from '@/shared/types';
+import { openCommandPalette } from '@/modules/command-palette';
 import GitHubStarBadge from '@/modules/sidebar/GitHubStarBadge';
 import SidebarModeTabs from '@/modules/sidebar/SidebarModeTabs';
 
@@ -195,14 +196,16 @@ export default function SidebarHeader({
                   <X className="h-3 w-3 text-muted-foreground" />
                 </button>
               ) : (
-                <kbd
-                  aria-hidden
+                <button
+                  type="button"
+                  onClick={openCommandPalette}
                   title={t('tooltips.openCommandPalette')}
-                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-flex"
+                  aria-label={t('tooltips.openCommandPalette')}
+                  className="absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center gap-0.5 rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-accent hover:text-foreground md:inline-flex"
                 >
                   {MOD_KEY}
                   <span>K</span>
-                </kbd>
+                </button>
               )}
             </div>
           </div>

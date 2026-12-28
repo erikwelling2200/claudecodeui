@@ -19,6 +19,7 @@ import {
   Sparkles,
   TerminalSquare,
   Timer,
+  Trash2,
   Loader2,
   X,
 } from 'lucide-react';
@@ -26,11 +27,16 @@ import {
 import { Badge, Button, Dialog, DialogContent, DialogTitle, Input } from '@/shared/ui';
 import type {
   LLMProvider,
+  McpProject,
+  McpScope,
+  ProviderMcpServer,
   ProviderModelActions,
   ProviderModelOption,
   ProviderModelsDefinition,CommandModalPayload,CostCommandData,HelpCommandData,McpCommandData,ModelCommandData,StatusCommandData
 } from '@/shared/types';
 import { api, readApiJson } from '@/shared/api';
+import { isManagedMcpServer } from '@/shared/utils';
+import { McpServerFormModal, useMcpServers } from '@/modules/mcp';
 import ModelLibraryPanel from '@/modules/chat/modals/ModelLibraryPanel';
 
 type CommandResultModalProps = {
@@ -41,6 +47,8 @@ type CommandResultModalProps = {
   activeProvider: LLMProvider;
   activeProviderModel: string;
   currentSessionId: string | null;
+  /** The chat's project, whose own MCP servers the `/mcp` window lists and adds to. */
+  selectedProject: McpProject | null;
   onSelectProviderModel: (
     provider: LLMProvider,
     model: string,
@@ -570,9 +578,22 @@ const MCP_STATUS_CLASSES: Record<LiveMcpServerStatus['status'], string> = {
 // A server that is still connecting settles on its own; re-read until it has.
 const MCP_PENDING_POLL_MS = 2000;
 
-function McpContent({ data }: { data: McpCommandData }) {
+// Scopes every provider supports.
+const MCP_ADD_SCOPES: McpScope[] = ['user', 'project'];
+
+// Claude's own precedence when one name is configured in several scopes.
+const MCP_SCOPE_PRECEDENCE: McpScope[] = ['local', 'project', 'user'];
+
+/** The config entry behind a live server; undefined for servers that come from elsewhere, such as claude.ai connectors. */
+const findConfiguredServer = (configured: ProviderMcpServer[], live: LiveMcpServerStatus): ProviderMcpServer | undefined => {
+  const entries = configured.filter((entry) => entry.name === live.name);
+  return entries.find((entry) => entry.scope === live.scope)
+    ?? entries.sort((left, right) => MCP_SCOPE_PRECEDENCE.indexOf(left.scope) - MCP_SCOPE_PRECEDENCE.indexOf(right.scope))[0];
+};
+
+function McpContent({ data, selectedProject }: { data: McpCommandData; selectedProject: McpProject | null }) {
   const { t } = useTranslation();
-  const provider = data.provider || 'claude';
+  const provider = (data.provider || 'claude') as LLMProvider;
   const sessionId = data.sessionId || null;
   // The live process's server list; null until the first read lands.
   const [servers, setServers] = useState<LiveMcpServerStatus[] | null>(null);
@@ -715,6 +736,27 @@ function McpContent({ data }: { data: McpCommandData }) {
     }
   }, [applyStatus, callbackDrafts, markBusy, provider, sessionId]);
 
+  const currentProjects = useMemo(() => (selectedProject ? [selectedProject] : []), [selectedProject]);
+  const {
+    servers: configuredServers,
+    isLoading: isLoadingConfigured,
+    loadError: configLoadError,
+    deleteError,
+    serverForm,
+    openForm,
+    closeForm,
+    submitForm,
+    deleteServer,
+  } = useMcpServers({ selectedProvider: provider, currentProjects });
+  // Servers removed from this window, with the scope they came from: the running process keeps them until it is replaced.
+  const [removedScopes, setRemovedScopes] = useState<Record<string, McpScope>>({});
+
+  const removeServer = useCallback(async (server: ProviderMcpServer) => {
+    if (await deleteServer(server)) {
+      setRemovedScopes((current) => ({ ...current, [server.name]: server.scope }));
+    }
+  }, [deleteServer]);
+
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -722,7 +764,7 @@ function McpContent({ data }: { data: McpCommandData }) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const input = searchRef.current;
-      if (!input || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) {
+      if (!input || document.querySelector('[data-escape-layer]') || event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
       const active = document.activeElement;
@@ -749,29 +791,53 @@ function McpContent({ data }: { data: McpCommandData }) {
     ));
   }, [query, servers, t]);
 
+  // Configured servers the process does not hold: just added, or every one when no process runs.
+  const notStartedServers = useMemo(() => {
+    const liveNames = new Set((servers ?? []).map((server) => server.name));
+    return configuredServers.filter((server) => !liveNames.has(server.name));
+  }, [configuredServers, servers]);
+  const filteredNotStarted = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return notStartedServers.filter((server) => (
+      [server.name, t('chat:misc.mcp.status.notStarted'), server.scope, server.transport, server.url, server.command, ...(server.args ?? [])]
+        .filter(Boolean).join(' ').toLowerCase().includes(normalized)
+    ));
+  }, [notStartedServers, query, t]);
+
   const failedNames = (servers ?? []).filter((server) => server.status === 'failed').map((server) => server.name);
   const connectedCount = (servers ?? []).filter((server) => server.status === 'connected').length;
 
-  if (!sessionId) {
-    return <p className="text-sm text-muted-foreground">{t('chat:misc.mcp.noSession')}</p>;
-  }
-  if (loadError) {
-    return <p className="text-sm text-red-600 dark:text-red-300">{t('chat:misc.mcp.loadFailed', { message: loadError })}</p>;
-  }
-  if (!servers) {
-    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
-  }
-  if (!live) {
-    return <p className="text-sm text-muted-foreground">{t('chat:misc.mcp.notLive')}</p>;
-  }
+  const hasProcess = Boolean(sessionId) && live;
+  const isLoadingServers = isLoadingConfigured || Boolean(sessionId && !servers && !loadError);
+  const totalServers = (servers?.length ?? 0) + notStartedServers.length;
+  const errorMessage = loadError || configLoadError;
+  const summary = !sessionId
+    ? t('chat:misc.mcp.noSession')
+    : !live
+      ? t('chat:misc.mcp.notLive')
+      : servers && t('chat:misc.mcp.summary', { connected: connectedCount, total: servers.length });
+
+  const renderRemoveButton = (server: ProviderMcpServer | undefined) => server && !isManagedMcpServer(server.name) && (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="shrink-0 rounded-xl text-red-600 hover:text-red-700"
+      title={t('chat:misc.mcp.remove', { name: server.name })}
+      aria-label={t('chat:misc.mcp.remove', { name: server.name })}
+      onClick={() => void removeServer(server)}
+    >
+      <Trash2 className="h-3.5 w-3.5" />
+    </Button>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {t('chat:misc.mcp.summary', { connected: connectedCount, total: servers.length })}
+          {summary}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {failedNames.length > 1 && (
             <Button
               type="button"
@@ -788,16 +854,27 @@ function McpContent({ data }: { data: McpCommandData }) {
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             {t('chat:misc.mcp.refresh')}
           </Button>
+          <Button type="button" size="sm" className="rounded-xl" onClick={() => openForm()}>
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            {t('chat:misc.mcp.add')}
+          </Button>
         </div>
       </div>
 
-      {servers.length > 0 && (
+      {errorMessage && (
+        <p className="text-sm text-red-600 dark:text-red-300">{t('chat:misc.mcp.loadFailed', { message: errorMessage })}</p>
+      )}
+      {deleteError && <p className="text-sm text-red-600 dark:text-red-300">{deleteError}</p>}
+
+      {totalServers > 0 && (
         <SearchField value={query} onChange={setQuery} placeholder={t('chat:misc.mcp.filter')} inputRef={searchRef} />
       )}
 
-      {servers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('chat:misc.mcp.noServers')}</p>
-      ) : filteredServers.length === 0 ? (
+      {totalServers === 0 ? (
+        isLoadingServers
+          ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          : !errorMessage && <p className="text-sm text-muted-foreground">{t('chat:misc.mcp.noServers')}</p>
+      ) : filteredServers.length + filteredNotStarted.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('chat:misc.mcp.noMatch')}</p>
       ) : (
         <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto pr-1">
@@ -805,6 +882,8 @@ function McpContent({ data }: { data: McpCommandData }) {
             {filteredServers.map((server) => {
               const isReconnecting = reconnecting.has(server.name);
               const error = reconnectErrors[server.name] || (server.status === 'failed' ? server.error : undefined);
+              const configured = findConfiguredServer(configuredServers, server);
+              const removedScope = configured ? undefined : removedScopes[server.name];
               return (
                 <div key={server.name} className="flex items-start justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0">
                   <div className="min-w-0 flex-1">
@@ -814,6 +893,11 @@ function McpContent({ data }: { data: McpCommandData }) {
                         {server.status === 'pending' && <Loader2 className="h-3 w-3 animate-spin" />}
                         {t(`chat:misc.mcp.status.${server.status}`, { defaultValue: server.status })}
                       </span>
+                      {removedScope && (
+                        <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${MCP_STATUS_CLASSES.disabled}`}>
+                          {t('chat:misc.mcp.status.removed')}
+                        </span>
+                      )}
                       {server.status === 'connected' && (
                         <span className="text-xs text-muted-foreground">{t('chat:misc.mcp.tools', { count: server.toolCount })}</span>
                       )}
@@ -821,6 +905,11 @@ function McpContent({ data }: { data: McpCommandData }) {
                     <p className="mt-1 break-all text-xs text-muted-foreground">
                       {[server.scope, server.transport, server.target].filter(Boolean).join(' · ')}
                     </p>
+                    {removedScope && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {t(removedScope === 'user' ? 'chat:misc.mcp.disconnectsNextMessage' : 'chat:misc.mcp.disconnectsNextStart')}
+                      </p>
+                    )}
                     {error && <p className="mt-1 break-words text-xs text-red-600 dark:text-red-300">{error}</p>}
                     {awaitingAuth.has(server.name) && (
                       <form
@@ -842,7 +931,7 @@ function McpContent({ data }: { data: McpCommandData }) {
                       </form>
                     )}
                   </div>
-                  {server.status === 'needs-auth' ? (
+                  {removedScope ? null : server.status === 'needs-auth' ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -871,11 +960,44 @@ function McpContent({ data }: { data: McpCommandData }) {
                       {t('chat:misc.mcp.reconnect')}
                     </Button>
                   )}
+                  {renderRemoveButton(configured)}
                 </div>
               );
             })}
+            {filteredNotStarted.map((server) => (
+              <div key={`${server.scope}:${server.name}`} className="flex items-start justify-between gap-3 border-b border-border/60 px-4 py-3 last:border-b-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="break-all text-sm font-semibold text-foreground">{server.name}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${MCP_STATUS_CLASSES.pending}`}>
+                      {t('chat:misc.mcp.status.notStarted')}
+                    </span>
+                  </div>
+                  <p className="mt-1 break-all text-xs text-muted-foreground">
+                    {[server.scope, server.transport, server.url || [server.command, ...(server.args ?? [])].join(' ')].filter(Boolean).join(' · ')}
+                  </p>
+                  {hasProcess && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {t(server.scope === 'user' ? 'chat:misc.mcp.connectsNextMessage' : 'chat:misc.mcp.connectsNextStart')}
+                    </p>
+                  )}
+                </div>
+                {renderRemoveButton(server)}
+              </div>
+            ))}
           </div>
         </div>
+      )}
+
+      {serverForm && (
+        <McpServerFormModal
+          provider={provider}
+          editingServer={null}
+          currentProjects={currentProjects}
+          supportedScopes={MCP_ADD_SCOPES}
+          onClose={closeForm}
+          onSubmit={submitForm}
+        />
       )}
     </div>
   );
@@ -893,6 +1015,7 @@ function CommandResultModal({
   activeProvider,
   activeProviderModel,
   currentSessionId,
+  selectedProject,
   onSelectProviderModel,
 }: CommandResultModalProps) {
   const { t } = useTranslation();
@@ -996,7 +1119,7 @@ function CommandResultModal({
           )}
           {payload?.kind === 'cost' && <CostContent data={payload.data as CostCommandData} />}
           {payload?.kind === 'status' && <StatusContent data={payload.data as StatusCommandData} />}
-          {payload?.kind === 'mcp' && <McpContent data={payload.data as McpCommandData} />}
+          {payload?.kind === 'mcp' && <McpContent data={payload.data as McpCommandData} selectedProject={selectedProject} />}
         </div>
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-border/70 bg-muted/20 px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">

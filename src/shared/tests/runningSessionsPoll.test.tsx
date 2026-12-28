@@ -86,3 +86,16 @@ test('one task entry in a shape the client does not read hides only itself', asy
   await waitFor(() => assert.ok(result.current.get('held-session')));
   assert.deepEqual(result.current.get('held-session')?.tasks?.map((task) => task.taskId), ['w1']);
 });
+
+test('the poll reports the prompts waiting in each session', async () => {
+  runningSessions.mockResolvedValue({
+    ok: true,
+    json: async () => ({ data: { sessions: [{ sessionId: 'waiting', pendingPromptIds: ['r1', 'r2'] }, { sessionId: 'working' }] } }),
+  });
+
+  const { SessionProtectionProvider, usePolledPrompts } = await import('@/shared/context/SessionProtectionContext');
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(SessionProtectionProvider, null, children);
+  const { result } = renderHook(() => usePolledPrompts(), { wrapper });
+
+  await waitFor(() => assert.deepEqual([...result.current], [['r1', 'waiting'], ['r2', 'waiting']]));
+});

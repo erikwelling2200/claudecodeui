@@ -1,5 +1,4 @@
 import type { TFunction } from 'i18next';
-import type { CSSProperties } from 'react';
 import type { NavigateFunction } from 'react-router-dom';
 
 //----------------- LLM PROVIDER MODEL CATALOG ------------
@@ -71,6 +70,15 @@ export type ProviderModelActions = {
 /** Identifies the workspace pane the user is looking at; plugin panes are namespaced by plugin id. */
 export type AppTab = 'chat' | 'files' | 'shell' | 'git' | 'tasks' | 'browser' | `plugin:${string}`;
 
+/**
+ * What decides when a scheduled message goes: a fixed time, two minutes before the chat's prompt cache expires
+ * (moved along by every turn), or just after the plan's session usage window resets.
+ */
+export type ScheduleTrigger = 'time' | 'cache_expiry' | 'usage_reset';
+
+/** When each non-time trigger would send right now; null where it cannot be used. */
+export type ScheduleTriggerTimes = { cacheExpiry: string | null; usageReset: string | null };
+
 /** A message queued to be sent to a session at a future time. */
 export type ScheduledMessage = {
   id: string;
@@ -79,6 +87,7 @@ export type ScheduledMessage = {
   options: Record<string, unknown>;
   /** ISO instant, so the schedule does not move when the user changes time zone. */
   scheduledFor: string;
+  trigger: ScheduleTrigger;
   status: 'pending' | 'sent' | 'failed' | 'cancelled';
   /** Why it did not go, when `status` is `failed`. */
   failureReason: string | null;
@@ -207,8 +216,6 @@ export type BackgroundTaskSummary = {
  */
 export type LiveTurnTerms = {
   effort: string | null;
-  bypassPermissions: boolean;
-  planMode: boolean;
   allowedTools: string[];
   disallowedTools: string[];
 };
@@ -273,6 +280,9 @@ export type SyncProcessingSessions = (
 
 /** Reports whether one session is currently producing a response; false for one that only has background tasks running. */
 export type IsSessionProcessing = (sessionId?: string | null) => boolean;
+
+/** Permission prompts and questions waiting for the user: request id to the session that asked. */
+export type PendingPromptMap = ReadonlyMap<string, string>;
 
 /** One running session as reported by the server, before it is folded into the client-side activity map. */
 export type SessionActivitySnapshot = {
@@ -869,9 +879,10 @@ export type QueuedDraft = {
 /** The answer to the prompt shown when sending over a session's background work: send now (stopping that work), queue the message until the work finishes, or do nothing. */
 export type BackgroundSendChoice = 'send' | 'queue' | 'cancel';
 
-/** An open background-work send prompt, listing the session's own background tasks as display strings. */
+/** An open background-work send prompt: the session's own background tasks and why the send needs a new process, as display strings. */
 export type BackgroundSendPrompt = {
   work: string[];
+  reason: string;
 };
 
 /** Viewport-relative placement box (right/bottom offsets plus max height and width) computed for a composer popover so the model and permission menus stay inside the window. */
@@ -1641,25 +1652,6 @@ export type ProviderCliUpdateResult = {
 
 // ---------------------------
 
-//----------------- QUICK SETTINGS PANEL ------------
-
-/** Identifier of a boolean user preference exposed in the quick settings panel; use it as the key when reading or writing one preference. */
-export type PreferenceToggleKey =
-  | 'showRawParameters'
-  | 'showThinking'
-  | 'voiceEnabled';
-
-/** The full set of quick settings booleans keyed by PreferenceToggleKey, held together so the panel can read every toggle from one object. */
-export type QuickSettingsPreferences = Record<PreferenceToggleKey, boolean>;
-
-/** Which content area the quick settings panel is showing: 'settings' (preference toggles) or 'commands' (slash-command list); persisted with the pin state and used by the tab bar and the panel view. */
-export type QuickSettingsTab = 'settings' | 'commands';
-
-/** Inline style for the quick settings drag handle, produced by the drag hook from the stored handle position and applied by the handle component. */
-export type QuickSettingsHandleStyle = CSSProperties;
-
-// ---------------------------
-
 //----------------- SETTINGS ------------
 
 /** The per-provider agent context the agents settings tab builds once and hands to each of its sections. */
@@ -1975,56 +1967,57 @@ export type SettingsProject = {
 
 //----------------- SIDEBAR SEARCH ------------
 
-/** Full result set of a conversation search, combining per-project message matches, session-title matches, the total match count and the query that produced them. */
-export type ConversationSearchResults = {
-  results: ConversationProjectResult[];
-  titleResults: SessionTitleSearchResult[];
-  totalMatches: number;
-  query: string;
-};
+/** Which chats a chat search covers: visible ones, archived ones (or in an archived project), or both. */
+export type ChatSearchScope = 'active' | 'archived' | 'all';
 
-/** Progress of an in-flight conversation search, reported as the number of projects scanned out of the total so the UI can show how far the scan has got. */
-export type SearchProgress = {
-  scannedProjects: number;
-  totalProjects: number;
-};
-
-/** One session whose title matched a conversation search, carrying enough project and session identity to open that session directly. */
-export type SessionTitleSearchResult = {
-  sessionId: string;
-  provider: string;
-  projectId: string | null;
-  projectDisplayName: string;
-  sessionTitle: string;
-  lastActivity: string | null;
-};
-
-/** All conversation matches found inside a single project during a search, grouped so the results can be rendered under one project heading. */
-export type ConversationProjectResult = {
-  // Emitted by the provider search service so the sidebar can map a
-  // match back to the Project in its current state by projectId.
-  projectId: string | null;
-  projectName: string;
-  projectDisplayName: string;
-  sessions: ConversationSession[];
-};
-
-/** One session within a ConversationProjectResult, pairing the session's summary with the individual message matches found in it. */
-type ConversationSession = {
-  sessionId: string;
-  sessionSummary: string;
-  provider?: string;
-  matches: ConversationMatch[];
-};
-
-/** A single matching message from a conversation search, holding the author role, the surrounding snippet and the ranges to highlight inside that snippet. */
-type ConversationMatch = {
-  role: string;
+/** One prompt the user typed that contains the query, newest first within its chat. */
+export type ChatSearchPromptMatch = {
   snippet: string;
   highlights: SnippetHighlight[];
   timestamp: string | null;
-  provider?: string;
-  messageUuid?: string | null;
+  messageUuid: string | null;
+};
+
+/** One chat whose title or typed prompts contain the query, with enough project identity to open it. */
+export type ChatSearchHit = {
+  sessionId: string;
+  provider: LLMProvider;
+  projectId: string | null;
+  projectPath: string | null;
+  projectDisplayName: string;
+  sessionTitle: string;
+  titleHighlight: SnippetHighlight | null;
+  parentSessionId: string | null;
+  createdAt: string | null;
+  lastActivity: string | null;
+  isArchived: boolean;
+  isProjectArchived: boolean;
+  promptMatchCount: number;
+  matches: ChatSearchPromptMatch[];
+};
+
+/** Where the server's time went for one chat search. */
+export type ChatSearchTiming = {
+  totalMs: number;
+  refreshMs: number;
+  matchMs: number;
+  sessionsSearched: number;
+  promptsSearched: number;
+  filesChecked: number;
+  filesParsed: number;
+  filesAppended: number;
+  bytesRead: number;
+};
+
+/** A finished chat search: matching chats, most recent first, and how long it took. */
+export type ChatSearchResult = {
+  query: string;
+  scope: ChatSearchScope;
+  sessions: ChatSearchHit[];
+  totalSessions: number;
+  timing: ChatSearchTiming;
+  /** Measured in the browser, from sending the request to having the parsed answer. */
+  roundTripMs: number;
 };
 
 /** A start/end character range within a search-result snippet that should be visually marked as the matched text. */
@@ -2233,6 +2226,12 @@ export type SessionPrompt = {
 export type SessionPromptBookends = {
   first: SessionPrompt | null;
   last: SessionPrompt | null;
+};
+
+/** The branch a chat last edited a file or committed on in one repository (`repo` is its top-level folder); listed in the chat's side panel, also after its lock is released. */
+export type SessionBranch = {
+  repo: string;
+  branch: string;
 };
 
 /** One repository's checkout within a worktree, with what is checked out there. */

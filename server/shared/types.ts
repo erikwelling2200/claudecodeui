@@ -540,11 +540,10 @@ export type LiveMcpServerStatus = {
  * take the next turn as streaming input instead of being replaced.
  *
  * These are the options the SDK cannot change on a running query (the model
- * and the other permission modes it can). A turn may be delivered into the
+ * and the permission mode it can). A turn may be delivered into the
  * live process when its options satisfy the rule the Claude runtime applies
  * (`liveTurnTermsAccept`), which the composer mirrors:
  * - `effort` equal (unset and `default` both read as null),
- * - bypass and plan mode each on or off as they were,
  * - `allowedTools` containing every tool listed here,
  * - `disallowedTools` the same set.
  * Any other turn starts a new process, which stops the background work. The
@@ -553,8 +552,6 @@ export type LiveMcpServerStatus = {
  */
 export type LiveTurnTerms = {
   effort: string | null;
-  bypassPermissions: boolean;
-  planMode: boolean;
   allowedTools: string[];
   disallowedTools: string[];
 };
@@ -733,7 +730,7 @@ export type ProviderPermissionDecision = {
 
 export type ProviderRuntimePermissionGateway = {
   resolve(requestId: string, decision: ProviderPermissionDecision): void;
-  listPending(sessionId: string): unknown[];
+  listPending(sessionId: string): Array<{ requestId: string }>;
 };
 
 /**
@@ -1560,6 +1557,21 @@ export type SessionFolder = {
   unitKey: string | null;
 };
 
+//----------------- SESSION BRANCHES ------------
+
+/**
+ * The branch a chat last edited a file or committed on in one repository, as
+ * the Claude runtime records it after each Edit/Write or `git commit`. Listed
+ * in the chat's side panel, and kept after the chat's worktree lock is released.
+ */
+export type SessionBranch = {
+  /** Top level of the repository (or linked worktree) the change was made in. */
+  repo: string;
+  branch: string;
+};
+
+// ---------------------------
+
 export type SessionTaskStatus = 'pending' | 'in_progress' | 'completed';
 
 /** One task of a chat's task list, as the CLI stores it on disk. */
@@ -1891,6 +1903,10 @@ export type FileTreeServiceDependencies = {
   skillFiles?: {
     resolveEditablePath(targetPath: string): Promise<string | null>;
   };
+  /** The absolute paths a chat's tools and its subagents' tools read or wrote, newest first; absent in tests that do not need it. */
+  sessionToolFiles?: {
+    listFilePaths(sessionId: string): Promise<string[]>;
+  };
 };
 
 /**
@@ -1949,10 +1965,14 @@ export type FileTreeServices = {
     paths: string[],
     options: { respectGitignore: boolean; depth: number; sessionId?: string },
   ): Promise<Record<string, FileTreeNode[]>>;
+  /**
+   * With `includeSessionFiles` and a `sessionId`, the files that chat's tools used whose path ends in `query` follow the
+   * project's results, so a chat's link to a file outside the project still resolves. Their `rootIndex` is -1.
+   */
   searchProjectFiles(
     projectId: string,
     query: string,
-    options: { limit: number; type: 'file' | 'any'; sessionId?: string },
+    options: { limit: number; type: 'file' | 'any'; sessionId?: string; includeSessionFiles?: boolean },
   ): Promise<{ results: FileSearchResult[]; truncated: boolean }>;
   /** Searches inside the project's files; matches are reported through `run` while it runs. */
   searchProjectFileContents(

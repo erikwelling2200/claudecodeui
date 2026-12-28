@@ -62,7 +62,9 @@ export function useFileReferenceResolver(
     }
     try {
       const searchQuery = ref.replace(/^\.\//, '').replace(/^\/+/, '');
-      const response = await api.searchFiles(projectId, searchQuery, { limit: SEARCH_LIMIT, type: 'file', sessionId });
+      // The chat's own files come after the project's, so a project file still wins; they let a link to a file outside
+      // the project, such as a plan in Downloads, open the file the chat used.
+      const response = await api.searchFiles(projectId, searchQuery, { limit: SEARCH_LIMIT, type: 'file', sessionId, includeSessionFiles: true });
       if (!response.ok) {
         return [];
       }

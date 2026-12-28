@@ -79,6 +79,12 @@ function getState(sessionId: string): CacheKeepaliveState {
   };
 }
 
+/** When the chat's prompt cache runs out unless another turn reads it first; null when no turn has settled since the server started. */
+export function cacheExpiresAt(sessionId: string): number | null {
+  const warm = warmAt.get(sessionId);
+  return warm === undefined ? null : warm + CACHE_TTL_MS;
+}
+
 function broadcast(sessionId: string): void {
   const payload = JSON.stringify({ kind: 'cache_keepalive', sessionId, timestamp: new Date().toISOString(), ...getState(sessionId) });
   connectedClients.forEach((client) => {

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import type { CodeEditorLookup, CodeEditorTab, CsharpLocation } from '@/shared/types';
+import { useCloseOnBack } from '@/shared/hooks/useCloseOnBack';
 import CodeEditor from '@/modules/code-editor/CodeEditor';
 import CodeEditorLookupPanel from '@/modules/code-editor/CodeEditorLookupPanel';
 import CodeEditorTabs from '@/modules/code-editor/CodeEditorTabs';
@@ -273,11 +274,20 @@ export default function EditorSidebar({
     lookupRef.current = lookup;
   }, [dirtyTabKeys, lookup]);
 
-  // Closing goes through the tab strip only, so this is where a dirty tab asks first.
-  const handleRequestCloseTab = useCallback((tabKey: string) => {
-    if (dirtyTabKeysRef.current.has(tabKey) && !window.confirm(t('unsavedChanges.confirmClose', 'You have unsaved changes. Close this file and discard them?'))) return;
+  // Closing goes through the tab strip or the back button, so this is where a dirty tab asks first. Returns whether it closed.
+  const handleRequestCloseTab = useCallback((tabKey: string): boolean => {
+    if (dirtyTabKeysRef.current.has(tabKey) && !window.confirm(t('unsavedChanges.confirmClose', 'You have unsaved changes. Close this file and discard them?'))) return false;
     onCloseTab(tabKey);
+    return true;
   }, [onCloseTab, t]);
+
+  // On mobile the editor covers the whole screen, so the back button closes the file shown.
+  const mainTabs = tabs.filter((tab) => tab.windowId === MAIN_EDITOR_WINDOW);
+  useCloseOnBack({
+    stateKey: 'openEditorFiles',
+    openCount: isMobile ? mainTabs.length : 0,
+    onBack: () => handleRequestCloseTab(activeTabKeys[MAIN_EDITOR_WINDOW] ?? mainTabs[mainTabs.length - 1].key),
+  });
 
   // The window has to be opened inside the click, before the tab moves, or the popup blocker stops it.
   const handleOpenInWindow = useCallback((tabKey: string) => {

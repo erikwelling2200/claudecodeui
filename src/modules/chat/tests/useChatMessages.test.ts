@@ -132,6 +132,24 @@ test('preserves both UI objects produced by an unchanged task notification', () 
   assert.equal(updated[1]?.content, 'Detailed result');
 });
 
+test('hides the notice of an agent still waiting on its own background work', () => {
+  const pending = message('pending-handback', {
+    role: 'user',
+    content: [
+      '<task-notification>',
+      '<status>completed</status>',
+      '<summary>Agent "End playtest gate, main tree" is waiting on its own background work</summary>',
+      '<result>This agent has not reported yet: it is waiting on its own background work and will deliver its report '
+        + 'through SubagentHandback when that finishes.</result>',
+      '</task-notification>',
+    ].join('\n'),
+  });
+  const after = message('after', { content: 'A later message' });
+
+  const converted = normalizedToChatMessages([pending, after]);
+  assert.deepEqual(converted.map((row) => row.content), ['A later message']);
+});
+
 test('folds the live task events of a background launch onto the tool row that launched it', () => {
   // The four `system` task subtypes the SDK emits for a running workflow,
   // normalized to `task_status` by the server. `updated` names only the task

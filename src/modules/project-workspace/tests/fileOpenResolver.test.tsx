@@ -83,6 +83,8 @@ test('the search runs in the worktrees of the chat the reference came from', asy
   result.current('src/foo.ts');
   await waitFor(() => assert.equal(onFileOpen.mock.calls.length, 1));
   assert.equal(searchFiles.mock.calls[0][2].sessionId, 'chat-1');
+  // So the server adds the files outside the project that the chat's tools used.
+  assert.equal(searchFiles.mock.calls[0][2].includeSessionFiles, true);
 });
 
 test('diffInfo and line survive the absolute-path shortcut', async () => {

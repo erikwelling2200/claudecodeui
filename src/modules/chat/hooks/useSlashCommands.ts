@@ -171,13 +171,13 @@ export function useSlashCommands({
         ? slashPosition
         : currentTextarea?.selectionStart ?? input.length;
       const textBeforeCommand = input.slice(0, insertionStart);
-      const textAfterCommandStart = input.slice(insertionStart);
-      const spaceIndex = textAfterCommandStart.indexOf(' ');
-      const textAfterCommand = slashPosition >= 0 && spaceIndex !== -1
-        ? textAfterCommandStart.slice(spaceIndex).trimStart()
+      // The partial "/name" ends at the first whitespace of any kind, so a newline right after it is kept.
+      const partialCommandLength = slashPosition >= 0 ? input.slice(insertionStart).match(/^\S*/)![0].length : 0;
+      const textAfterCommand = slashPosition >= 0
+        ? input.slice(insertionStart + partialCommandLength)
         : input.slice(currentTextarea?.selectionEnd ?? insertionStart);
       const separator = textBeforeCommand && !/\s$/.test(textBeforeCommand) ? ' ' : '';
-      const newInput = `${textBeforeCommand}${separator}${command.name}${textAfterCommand ? ` ${textAfterCommand}` : ' '}`;
+      const newInput = `${textBeforeCommand}${separator}${command.name}${textAfterCommand.startsWith(' ') ? '' : ' '}${textAfterCommand}`;
 
       setInput(newInput);
       resetCommandMenuState();

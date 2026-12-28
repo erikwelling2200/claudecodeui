@@ -236,9 +236,10 @@ function SidebarSessionItem({
   );
 
   return (
-    <div className="group relative" {...middleClickHandlers}>
+    // `isolate` keeps the dot's z-index inside this item, so it rises above the row without covering a stuck project header.
+    <div className="group relative isolate" {...middleClickHandlers}>
       {(showAttentionIndicator || showBackgroundIndicator || showUnreadIndicator) && (
-        <div className="absolute left-0 top-1/2 -translate-x-1 -translate-y-1/2 transform">
+        <div className="absolute left-0 top-1/2 z-[1] -translate-x-1 -translate-y-1/2 transform">
           <Tooltip content={indicatorLabel} position="right">
             <div
               role="status"

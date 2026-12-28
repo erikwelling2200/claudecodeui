@@ -61,6 +61,7 @@ export function ComposerMenuItem({
   role = 'menuitemradio',
   trailing,
   className,
+  disabled = false,
 }: {
   label: ReactNode;
   description?: ReactNode;
@@ -70,10 +71,12 @@ export function ComposerMenuItem({
   role?: 'menuitemradio' | 'menuitem';
   trailing?: ReactNode;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       role={role}
       aria-checked={role === 'menuitemradio' ? isSelected : undefined}
       onClick={onSelect}
@@ -81,6 +84,7 @@ export function ComposerMenuItem({
         'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
         'hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
         isSelected ? 'text-foreground' : 'text-foreground/90',
+        disabled && 'pointer-events-none opacity-40',
         className,
       )}
     >

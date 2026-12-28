@@ -1,9 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Clock } from 'lucide-react';
 
 import { cn } from '@/shared/utils';
+import type { ScheduleTriggerTimes } from '@/shared/types';
+import type { ScheduleWhen } from '@/modules/chat/composer/useScheduledMessages';
 import { useComposerMenuAnchor } from '@/modules/chat/hooks/useComposerMenuAnchor';
 import {
   ComposerMenuHeading,
@@ -14,8 +16,15 @@ import {
 
 type ScheduleMessagePopoverProps = {
   disabled: boolean;
-  onSchedule: (scheduledFor: Date) => void;
+  onSchedule: (when: ScheduleWhen) => void;
+  onLoadTriggerTimes: () => Promise<ScheduleTriggerTimes>;
 };
+
+const NO_TRIGGER_TIMES: ScheduleTriggerTimes = { cacheExpiry: null, usageReset: null };
+
+function formatClock(date: Date): string {
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
 
 /** Offsets people actually mean when they say "later". */
 const QUICK_OFFSETS_MINUTES = [15, 60, 8 * 60, 24 * 60];
@@ -41,7 +50,7 @@ function toLocalInputValue(date: Date): string {
  * Rendered by chat's ChatComposer beside the send button so the message in the
  * box can be sent later instead of now.
  */
-export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessagePopoverProps) {
+export function ScheduleMessagePopover({ disabled, onSchedule, onLoadTriggerTimes }: ScheduleMessagePopoverProps) {
   const { t } = useTranslation('chat');
   const [isOpen, setIsOpen] = useState(false);
   const close = useCallback(() => setIsOpen(false), []);
@@ -53,10 +62,29 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
   // scheduling means.
   const [customValue, setCustomValue] = useState(() => toLocalInputValue(new Date(Date.now() + 3_600_000)));
 
-  const commit = (scheduledFor: Date) => {
-    onSchedule(scheduledFor);
+  // Read again on every open: a turn moves the cache's expiry, and the usage reading refreshes on its own.
+  const [triggerTimes, setTriggerTimes] = useState<ScheduleTriggerTimes>(NO_TRIGGER_TIMES);
+  useEffect(() => {
+    if (!isOpen) return;
+    let current = true;
+    setTriggerTimes(NO_TRIGGER_TIMES);
+    void onLoadTriggerTimes().then((times) => {
+      if (current) setTriggerTimes(times);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isOpen, onLoadTriggerTimes]);
+
+  const commit = (when: ScheduleWhen) => {
+    onSchedule(when);
     setIsOpen(false);
   };
+
+  const triggerItems = [
+    { trigger: 'cache_expiry', label: t('schedule.beforeCacheExpires'), at: triggerTimes.cacheExpiry },
+    { trigger: 'usage_reset', label: t('schedule.afterUsageResets'), at: triggerTimes.usageReset },
+  ] as const;
 
   const ariaLabel = t('schedule.trigger');
 
@@ -90,12 +118,21 @@ export function ScheduleMessagePopover({ disabled, onSchedule }: ScheduleMessage
             <ComposerMenuItem
               key={minutes}
               label={t(`schedule.in.${minutes}`)}
-              description={new Date(Date.now() + minutes * 60_000).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
+              description={formatClock(new Date(Date.now() + minutes * 60_000))}
               isSelected={false}
               onSelect={() => commit(new Date(Date.now() + minutes * 60_000))}
+            />
+          ))}
+
+          <ComposerMenuSeparator />
+          {triggerItems.map((item) => (
+            <ComposerMenuItem
+              key={item.trigger}
+              label={item.label}
+              description={item.at ? formatClock(new Date(item.at)) : undefined}
+              isSelected={false}
+              disabled={!item.at}
+              onSelect={() => commit(item.trigger)}
             />
           ))}
 

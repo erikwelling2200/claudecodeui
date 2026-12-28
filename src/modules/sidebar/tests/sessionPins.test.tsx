@@ -67,7 +67,7 @@ const contentProps = (mode: 'projects' | 'conversations'): ComponentProps<typeof
   recentConversations: [A, B], recentConversationsTotal: 2, recentConversationsHasMore: false,
   isRecentConversationsLoading: false, isLoadingMoreRecentConversations: false, recentConversationsError: false,
   searchFilter: '', onSearchFilterChange: noop, onClearSearchFilter: noop, searchMode: mode,
-  onSearchModeChange: noop, conversationResults: null, isSearching: false, searchProgress: null,
+  onSearchModeChange: noop, conversationSearch: { latestResult: null, isSearching: false },
   onRestoreArchivedProject: noop, onLoadMoreRecentConversations: noop, onRetryRecentConversations: noop,
   onArchivedSessionClick: noop, onRestoreArchivedSession: noop, onDeleteArchivedSession: noop,
   onConversationResultClick: noop, onRefresh: noop, isRefreshing: false,
@@ -87,6 +87,9 @@ function deferred<T>() {
 const rowTitles = (container: HTMLElement = document.body) =>
   within(container).queryAllByText(/^(Title|Newest|Parent|Thread|Sibling|Current)/).map((element) => element.textContent);
 const starMarkers = (container: HTMLElement = document.body) => within(container).queryAllByLabelText('projects.starred').length;
+
+/** The star item of the open mobile options sheet. The project row's own star shares the label, but only as its title. */
+const findSheetStar = (label: string) => screen.findByText(label);
 
 /** Opens a row's options menu and picks its star item, which must be enabled. */
 async function toggleStarFromMenu(sessionTitle: string, label: string, container: HTMLElement = document.body) {
@@ -185,7 +188,7 @@ test.each([false, true])('starring any chat of a thread family lifts the family,
       return;
     }
     fireEvent.click(screen.getByRole('button', { name: `Session options for ${title}` }));
-    fireEvent.click(await screen.findByRole('button', { name: label }));
+    fireEvent.click(await findSheetStar(label));
   };
 
   for (const title of family) {
@@ -259,7 +262,7 @@ test('the mobile options sheet stars a chat without selecting it', async () => {
   render(<SessionPinsProvider projects={PROJECTS}><SidebarContent {...props} /></SessionPinsProvider>);
   await waitFor(() => assert.ok(mocks.load.mock.calls.length > 0));
   fireEvent.click(screen.getByRole('button', { name: 'Session options for Title b' }));
-  const starButton = await screen.findByRole("button", { name: STAR }); console.log("DBG", starButton.outerHTML.slice(0, 300)); fireEvent.click(starButton); await act(async () => {}); console.log("DBG save", JSON.stringify(mocks.save.mock.calls.map((c) => c.slice(0, 2))));
+  fireEvent.click(await findSheetStar(STAR));
   await waitFor(() => assert.equal(starMarkers(), 1));
   assert.deepEqual(rowTitles(), ['Title b', 'Title a']);
   assert.equal(select.mock.calls.length, 0);

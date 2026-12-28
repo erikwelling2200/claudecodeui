@@ -6,9 +6,10 @@ import {
   DRAG_THRESHOLD_PX,
   IDENTITY,
   MIN_SCALE,
-  WHEEL_ZOOM_SPEED,
   type ZoomTransform,
   clampPan,
+  pinchZoom,
+  wheelZoomFactor,
   zoomAt,
 } from '@/shared/ui/zoomTransform';
 
@@ -22,8 +23,8 @@ type ZoomableImageProps = {
 };
 
 /**
- * An image that zooms toward the cursor on scroll and pans by dragging once
- * zoomed. Double-click toggles between fit and a close-up. Clicks that end a
+ * An image that zooms toward the cursor on scroll or pinch and pans by dragging
+ * once zoomed. Double-click toggles between fit and a close-up. Clicks that end a
  * drag do not reach the caller, so a drag never closes a surrounding lightbox.
  * Used by chat's ImageLightbox, file-tree's ImageViewer and the code editor's
  * media preview.
@@ -42,6 +43,8 @@ export function ZoomableImage({ src, alt, className, imageClassName, onImageClic
   }, [src]);
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  // The fingers on the image, by pointer id; two of them pinch.
+  const touchesRef = useRef(new Map<number, { x: number; y: number }>());
   const suppressClickRef = useRef(false);
 
   const clampToElements = useCallback((next: ZoomTransform): ZoomTransform => {
@@ -65,7 +68,7 @@ export function ZoomableImage({ src, alt, className, imageClassName, onImageClic
     const handleWheel = (event: WheelEvent) => {
       event.preventDefault();
       const point = pointFromCentre(event.clientX, event.clientY);
-      setTransform((current) => clampToElements(zoomAt(current, current.scale * Math.exp(-event.deltaY * WHEEL_ZOOM_SPEED), point)));
+      setTransform((current) => clampToElements(zoomAt(current, current.scale * wheelZoomFactor(event), point)));
     };
     viewport.addEventListener('wheel', handleWheel, { passive: false });
     return () => viewport.removeEventListener('wheel', handleWheel);
@@ -73,15 +76,39 @@ export function ZoomableImage({ src, alt, className, imageClassName, onImageClic
 
   const zoomed = transform.scale > MIN_SCALE;
 
+  const startDrag = (pointerId: number, clientX: number, clientY: number, moved: boolean) => {
+    dragRef.current = { pointerId, startX: clientX, startY: clientY, originX: transform.x, originY: transform.y, moved };
+  };
+
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    // A touch drag ends without a click, so its suppression must not reach the next tap.
+    suppressClickRef.current = false;
+    if (event.pointerType === 'touch') {
+      touchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touchesRef.current.size > 1) {
+        dragRef.current = null;
+        setDragging(true);
+        return;
+      }
+    }
     if (!zoomed || event.button !== 0) {
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: transform.x, originY: transform.y, moved: false };
+    startDrag(event.pointerId, event.clientX, event.clientY, false);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const touches = touchesRef.current;
+    if (touches.has(event.pointerId)) {
+      const before = [...touches.values()].map((touch) => pointFromCentre(touch.x, touch.y));
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (touches.size === 2) {
+        const after = [...touches.values()].map((touch) => pointFromCentre(touch.x, touch.y));
+        setTransform((current) => clampToElements(pinchZoom(current, [before[0], before[1]], [after[0], after[1]])));
+        return;
+      }
+    }
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
@@ -96,7 +123,15 @@ export function ZoomableImage({ src, alt, className, imageClassName, onImageClic
     setTransform((current) => clampToElements({ scale: current.scale, x: drag.originX + dx, y: drag.originY + dy }));
   };
 
-  const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+  const handlePointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const touches = touchesRef.current;
+    if (touches.delete(event.pointerId) && !dragRef.current) {
+      const [remaining] = touches;
+      // The finger left after a pinch goes on panning from where it is.
+      if (touches.size === 1 && zoomed) startDrag(remaining[0], remaining[1].x, remaining[1].y, true);
+      else if (touches.size === 0) setDragging(false);
+      return;
+    }
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
@@ -127,15 +162,14 @@ export function ZoomableImage({ src, alt, className, imageClassName, onImageClic
     <div
       ref={viewportRef}
       className={cn(
-        'relative flex select-none items-center justify-center overflow-hidden',
-        zoomed && 'touch-none',
+        'relative flex touch-none select-none items-center justify-center overflow-hidden',
         zoomed && (dragging ? 'cursor-grabbing' : 'cursor-grab'),
         className,
       )}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
       onClickCapture={handleClickCapture}
       onDoubleClick={handleDoubleClick}
     >

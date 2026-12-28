@@ -44,6 +44,8 @@ export type UserPreferences = {
   /** Dark palette, fonts and background overrides; see `@/shared/appearance`. */
   appearance: unknown;
   selectedProvider: string;
+  /** Messages pinned to the sidebar beside a chat, per session id; see `@/modules/chat/utils/pinnedMessages`. */
+  pinnedMessages: unknown;
 };
 
 export type UserPreferenceKey = keyof UserPreferences;
@@ -90,6 +92,8 @@ const LEGACY_STORAGE_KEYS: Record<UserPreferenceKey, string> = {
   // Unused: postdates the move to the server.
   appearance: '',
   selectedProvider: 'selected-provider',
+  // Unused: pins were stored one key per session, so they are read by readLegacyPinnedMessages instead.
+  pinnedMessages: '',
 };
 
 const PREFERENCE_KEYS = Object.keys(LEGACY_STORAGE_KEYS) as UserPreferenceKey[];
@@ -296,6 +300,23 @@ function readLegacyCodeEditorSettings(): unknown {
   }
 }
 
+/** Collects the pins this browser kept under `chat-pinned-messages:<sessionId>`, one key per chat. */
+function readLegacyPinnedMessages(): unknown {
+  const prefix = 'chat-pinned-messages:';
+  const pins: Record<string, unknown> = {};
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (Array.isArray(parsed) && parsed.length) pins[key.slice(prefix.length)] = parsed;
+    }
+  } catch {
+    return undefined;
+  }
+  return Object.keys(pins).length ? pins : undefined;
+}
+
 /**
  * Loads the server's copy and adopts it as the source of truth.
  *
@@ -330,7 +351,9 @@ export async function hydrateUserPreferences(): Promise<void> {
 
     const legacyValue = key === 'codeEditorSettings'
       ? readLegacyCodeEditorSettings()
-      : readLegacyPreference(key);
+      : key === 'pinnedMessages'
+        ? readLegacyPinnedMessages()
+        : readLegacyPreference(key);
 
     if (legacyValue !== undefined) {
       migrated[key] = legacyValue;
@@ -353,6 +376,22 @@ export async function hydrateUserPreferences(): Promise<void> {
     queueServerWrite(migrated);
   }
 
+  notifyListeners();
+}
+
+/**
+ * Re-reads one preference from the server and adopts it, for a value another device may have changed since this page
+ * loaded. Skipped while this page has its own write of that key queued, which is newer than what the server holds.
+ */
+export async function refreshUserPreference(key: UserPreferenceKey): Promise<void> {
+  const response = await api.user.preferences();
+  if (!response.ok) return;
+  const payload = (await response.json()) as { preferences?: unknown };
+  if (!isRecord(payload.preferences) || key in pendingServerWrites) return;
+  const value = payload.preferences[key];
+  if (JSON.stringify(preferences[key]) === JSON.stringify(value)) return;
+  preferences = { ...preferences, [key]: value };
+  writeMirror();
   notifyListeners();
 }
 

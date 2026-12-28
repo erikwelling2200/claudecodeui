@@ -33,7 +33,8 @@ function isConversationMessage(message: ChatMessage): boolean {
 }
 
 function isInScope(message: ChatMessage, scope: FindScope): boolean {
-  if (scope === 'prompts') return message.type === 'user';
+  // A subagent's hand-back or another chat's message is a user row too, but not one the user typed.
+  if (scope === 'prompts') return message.type === 'user' && !message.agentMessageFrom;
   if (scope === 'io') return isConversationMessage(message);
   return true;
 }

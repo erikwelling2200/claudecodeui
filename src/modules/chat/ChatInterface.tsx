@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDownIcon } from 'lucide-react';
+import { ArrowDownIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react';
 
 import { useTasksSettings } from '@/modules/task-master';
 import { usePaletteOpsRegister } from '@/modules/command-palette';
@@ -24,12 +24,14 @@ import type {
 } from '@/shared/types';
 import { useChatProviderState } from '@/modules/chat/hooks/useChatProviderState';
 import { useScheduledMessages } from '@/modules/chat/composer/useScheduledMessages';
+import type { ScheduleWhen } from '@/modules/chat/composer/useScheduledMessages';
 import { useChatSessionState } from '@/modules/chat/hooks/useChatSessionState';
 import { useChatRealtimeHandlers } from '@/modules/chat/hooks/useChatRealtimeHandlers';
 import { useChatComposerState } from '@/modules/chat/hooks/useChatComposerState';
 import { useSessionStore } from '@/modules/chat/hooks/useSessionStore';
 import { useSessionPromptBookends } from '@/modules/chat/hooks/useSessionPromptBookends';
 import { useChatFind } from '@/modules/chat/hooks/useChatFind';
+import { usePromptNavigation } from '@/modules/chat/hooks/usePromptNavigation';
 import { setCacheKeepalive, useCacheKeepalive } from '@/modules/chat/utils/cacheKeepalive';
 import { setRemoteControlWanted, useRemoteControl } from '@/modules/chat/utils/remoteControl';
 import {
@@ -40,6 +42,9 @@ import ChatMessagesPane from '@/modules/chat/transcript/ChatMessagesPane';
 import ChatComposer from '@/modules/chat/composer/ChatComposer';
 import ChatFindBar from '@/modules/chat/transcript/ChatFindBar';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
+import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
+import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
+import { findSubagentRow, readLatestSubagentStatus, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
 
 type ChatInterfaceProps = {
   isActive: boolean;
@@ -65,6 +70,10 @@ type ChatInterfaceProps = {
   onPromptBookendsChange?: (bookends: SessionPromptBookends) => void;
   /** A request to scroll to the user message sent at `timestamp`; each new object is a new request. */
   promptJumpRequest?: { timestamp: string } | null;
+  /** The side panel's slot for the running background tasks; null while the panel is closed, which keeps them above the transcript. */
+  backgroundTasksSlot?: HTMLElement | null;
+  /** Whether the background tasks are drawn above the transcript while there is no slot; off on mobile, where they would cover it. */
+  showBackgroundTasksStrip?: boolean;
 };
 
 /**
@@ -93,6 +102,8 @@ function ChatInterface({
   onShowAllTasks,
   onPromptBookendsChange,
   promptJumpRequest,
+  backgroundTasksSlot = null,
+  showBackgroundTasksStrip = true,
 }: ChatInterfaceProps) {
   const { tasksEnabled, isTaskMasterInstalled } = useTasksSettings();
   const { subscribe } = useWebSocket();
@@ -176,6 +187,7 @@ function ChatInterface({
     ensureMessageRendered,
     jumpToPrompt,
     loadAllMessages,
+    loadOlderUntilPrompt,
     loadFullTranscript,
     allMessagesLoaded,
     isLoadingAllMessages,
@@ -421,20 +433,20 @@ function ChatInterface({
     }
   }, [onNavigateToSession, selectedSession?.id]);
 
-  const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage } =
+  const { scheduledMessages, schedule: scheduleMessage, cancel: cancelScheduledMessage, loadTriggerTimes } =
     useScheduledMessages(currentSessionId || selectedSession?.id || null, subscribe);
 
   /**
    * Hands the composer's current text to the server to send later, and clears
    * the box as a send would — the message has left the composer either way.
    */
-  const handleScheduleMessage = useCallback(async (scheduledFor: Date) => {
+  const handleScheduleMessage = useCallback(async (when: ScheduleWhen) => {
     const content = input.trim();
     if (!content) return;
 
     const scheduled = await scheduleMessage({
       content,
-      scheduledFor,
+      when,
       options: { model: currentProviderModel, effort: currentProviderEffort, permissionMode },
     });
     if (scheduled) {
@@ -500,6 +512,17 @@ function ChatInterface({
   // Mirrors ChatComposer's own visibility check so the message pane can
   // reserve enough bottom space to keep the floating status tab from
   // overlapping the last message.
+  const promptNavigation = usePromptNavigation({ chatMessages, scrollContainerRef, revealMessage, loadOlderUntilPrompt });
+
+  // The agent whose transcript modal is open. Its row is looked up on every render so a running agent's steps stream into the modal.
+  const [openSubagentTarget, setOpenSubagentTarget] = useState<SubagentTarget | null>(null);
+  const closeSubagent = useCallback(() => setOpenSubagentTarget(null), []);
+  const runningTaskIds = useMemo(() => new Set((sessionActivity?.tasks ?? []).map((task) => task.taskId)), [sessionActivity?.tasks]);
+  const openSubagentRow = openSubagentTarget ? findSubagentRow(chatMessages, openSubagentTarget) : null;
+  const subagentView = openSubagentRow
+    ? { row: openSubagentRow, status: readLatestSubagentStatus(openSubagentRow, chatMessages, runningTaskIds) }
+    : null;
+
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
 
@@ -538,6 +561,7 @@ function ChatInterface({
 
   return (
     <PermissionContext.Provider value={permissionContextValue}>
+    <SubagentViewerContext.Provider value={setOpenSubagentTarget}>
       <div ref={chatRootRef} className="flex h-full min-h-0 flex-col">
         <div className="relative flex min-h-0 flex-1 flex-col">
         {chatFind.isOpen && (
@@ -596,6 +620,8 @@ function ChatInterface({
               visibleMessages={visibleMessages}
               loadEarlierMessages={loadEarlierMessages}
               revealMessage={revealMessage}
+              backgroundTasksSlot={backgroundTasksSlot}
+              showBackgroundTasksStrip={showBackgroundTasksStrip}
               backgroundTasks={sessionActivity?.tasks}
               sendMessage={sendMessage}
               loadAllMessages={loadAllMessages}
@@ -637,6 +663,25 @@ function ChatInterface({
               </button>
             </div>
           )}
+          {promptNavigation.hasPrompts && (
+            <div className="absolute -top-[4.75rem] right-8 z-20 flex flex-col gap-1">
+              {([
+                ['previousPrompt', 'Previous prompt', promptNavigation.goToPrevious, ChevronUpIcon],
+                ['nextPrompt', 'Next prompt', promptNavigation.goToNext, ChevronDownIcon],
+              ] as const).map(([key, fallback, onClick, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={onClick}
+                  aria-label={t(`input.${key}`, { defaultValue: fallback })}
+                  title={t(`input.${key}`, { defaultValue: fallback })}
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-border/50 bg-card text-muted-foreground shadow-sm transition-colors duration-200 hover:bg-accent hover:text-foreground"
+                >
+                  <Icon className="h-4 w-4" aria-hidden />
+                </button>
+              ))}
+            </div>
+          )}
 
           <ChatComposer
           pendingPermissionRequests={pendingPermissionRequests}
@@ -669,6 +714,7 @@ function ChatInterface({
           onCancelEditMessage={cancelEditMessage}
           scheduledMessages={scheduledMessages}
           onScheduleMessage={handleScheduleMessage}
+          onLoadScheduleTriggerTimes={loadTriggerTimes}
           onCancelScheduledMessage={cancelScheduledMessage}
           onToggleCommandMenu={handleToggleCommandMenu}
           remoteControl={provider === 'claude' ? remoteControl : null}
@@ -741,8 +787,25 @@ function ChatInterface({
         activeProvider={provider}
         activeProviderModel={currentProviderModel}
         currentSessionId={currentSessionId || selectedSession?.id || null}
+        selectedProject={selectedProject}
         onSelectProviderModel={selectProviderModel}
       />
+
+      <MarkdownWorkspaceContext.Provider value={markdownWorkspaceValue}>
+        <ExpandThinkingContext.Provider value={expandThinking}>
+          <SubagentTranscriptModal
+            view={subagentView}
+            onClose={closeSubagent}
+            createDiff={createDiff}
+            onFileOpen={onFileOpen}
+            showRawParameters={showRawParameters}
+            showThinking={showThinking}
+            selectedProject={selectedProject}
+            provider={provider}
+          />
+        </ExpandThinkingContext.Provider>
+      </MarkdownWorkspaceContext.Provider>
+    </SubagentViewerContext.Provider>
     </PermissionContext.Provider>
   );
 }
