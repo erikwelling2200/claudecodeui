@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import { ClaudeSessionsProvider } from '@/modules/providers/list/claude/claude-sessions.provider.js';
 import { CLAUDE_PREDEFINED_MODELS } from '@/modules/providers/list/claude/claude-models.provider.js';
@@ -847,4 +847,78 @@ test("a renewed subscription token reaches the running process, which then takes
   }, {}, { withBackgroundAgent: false });
 
   assert.equal(listeners.size, 0, 'an ended process stops listening');
+});
+
+/** Two subscriptions with a token each; `use` picks the one runs go to and `blocked` the ones at a limit. */
+function mockTwoPlans(t: TestContext) {
+  const state = { use: 'second', blocked: [] as string[] };
+  const interrupted: string[] = [];
+  t.mock.method(claudeBilling, 'resolve', () => ({ mode: 'subscription', account: { id: state.use, label: state.use, token: `token-${state.use}` } }));
+  t.mock.method(claudeBilling, 'betterAccountAvailable', (id: string) => id === 'second' && state.use === 'first');
+  t.mock.method(claudeBilling, 'accountBlocked', (id: string) => state.blocked.includes(id));
+  t.mock.method(claudeBilling, 'noteSubscriptionBack', (sessionId: string) => { interrupted.push(sessionId); });
+  t.mock.method(claudeAccounts, 'token', (id: string) => `token-${id}`);
+  return { state, interrupted };
+}
+const pushedTokens = (script: Scripted) => script.stdin
+  .filter((message) => message.type === 'update_environment_variables')
+  .map((message) => (message.variables as Record<string, string>).CLAUDE_CODE_OAUTH_TOKEN);
+
+test('a process with background work moves to a subscription earlier in the order without a restart', async (t) => {
+  const { state, interrupted } = mockTwoPlans(t);
+  const noted = t.mock.method(claudeBilling, 'noteRateLimit', () => {});
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await withHeldSession('app-live-move', async ({ script, queries, send }) => {
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), [], 'nothing better yet');
+
+    state.use = 'first';
+    t.mock.timers.tick(60_000);
+    await waitFor(() => pushedTokens(script).length > 0);
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), ['token-first'], 'moved once');
+    assert.deepEqual([interrupted, script.calls], [[], []], 'the running work is not interrupted');
+
+    script.emit({ type: 'rate_limit_event', session_id: NATIVE_ID, rate_limit_info: { status: 'allowed' } });
+    await waitFor(() => noted.mock.callCount() === 1);
+    assert.equal((noted.mock.calls[0]!.arguments as unknown[])[1], 'first', 'limits now count for the new subscription');
+
+    // Back on the launch's own subscription, the process still has to be handed that token again.
+    state.use = 'second';
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.deepEqual(pushedTokens(script), ['token-first', 'token-second']);
+    assert.equal(queries(), 1);
+    script.emit(result());
+    await second.run;
+  });
+});
+
+test('a turn moves a process whose subscription is at its limit instead of ending its background work', async (t) => {
+  const { state } = mockTwoPlans(t);
+  await withHeldSession('app-live-move-blocked', async ({ script, queries, send }) => {
+    state.use = 'first';
+    state.blocked = ['second'];
+    const second = send('go on');
+    await waitFor(() => script.prompts.includes('go on'));
+    assert.equal(queries(), 1, 'the agent keeps its process');
+    const order = script.stdin.slice(-2).map((message) => message.type);
+    assert.deepEqual(order, ['update_environment_variables', 'user'], 'the token goes in before the prompt');
+    script.emit(result());
+    await second.run;
+  });
+});
+
+test('an idle process is left on its subscription until its next turn starts a new one', async (t) => {
+  const { state } = mockTwoPlans(t);
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  await withHeldSession('app-live-move-idle', async ({ script }) => {
+    state.use = 'first';
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(pushedTokens(script), []);
+    assert.equal(acceptsClaudeSDKLiveTurn('app-live-move-idle', {}), true);
+  }, {}, { withBackgroundAgent: false });
 });
