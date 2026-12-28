@@ -12,7 +12,7 @@ import { dispatchQueuedMessages } from '@/modules/scheduled-messages/index.js';
 import { broadcastRemoteControl, broadcastSessionUpserted, chatRunRegistry, readStoredToolsSettings, runDetachedChatTurn } from '@/modules/websocket/index.js';
 import type { ProviderRuntimeGateway } from '@/modules/websocket/index.js';
 import type { ChatToolsAppendMode, ChatToolsSettings, LiveMcpServerStatus, LLMProvider, ProviderMcpServer } from '@/shared/types.js';
-import { AGENT_SESSION_ID_ENV, AppError, appendPromptText, findServerRoot, getModuleDirectory, mayRegisterUserMcp, setAgentParentSessionResolver, setAgentSessionEnvExtras } from '@/shared/utils.js';
+import { AGENT_AUDIT_DIR_ENV, AGENT_SESSION_ID_ENV, AppError, appendPromptText, findServerRoot, getAuditDirectory, getModuleDirectory, mayRegisterUserMcp, setAgentParentSessionResolver, setAgentSessionEnvExtras } from '@/shared/utils.js';
 
 const require = createRequire(import.meta.url);
 const moduleDirectory = getModuleDirectory(import.meta.url);
@@ -250,7 +250,7 @@ export const chatToolsService = {
    */
   async ensureMcpRegistered(): Promise<void> {
     // The worktree-lock hook posts claims to this API from inside the CLI, with or without the MCP server registered.
-    setAgentSessionEnvExtras(buildAgentApiEnv());
+    setAgentSessionEnvExtras({ ...buildAgentApiEnv(), [AGENT_AUDIT_DIR_ENV]: getAuditDirectory() });
     setAgentParentSessionResolver(sessionId => sessionsDb.getSessionById(sessionId)?.parent_session_id ?? null);
     if (!readSettings().renameToolEnabled) return;
     if (!mayRegisterUserMcp()) {

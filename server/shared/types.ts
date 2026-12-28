@@ -1895,12 +1895,12 @@ export type FileTreeServiceDependencies = {
     mapFolders(folders: string[], sessionId: string): SessionFolder[];
   };
   /**
-   * Resolves an absolute path inside a provider's user skill folder, or `null`
-   * when it is not in one. Those files are readable and writable from every
-   * project, so skills can be edited in the editor; absent in tests that do
-   * not need it.
+   * Resolves an absolute path inside a provider's user skill folder or the
+   * audit directory, or `null` when it is in neither. Those files are readable
+   * and writable from every project, so skills and audits can be edited in the
+   * editor; absent in tests that do not need it.
    */
-  skillFiles?: {
+  editableFiles?: {
     resolveEditablePath(targetPath: string): Promise<string | null>;
   };
   /** The absolute paths a chat's tools and its subagents' tools read or wrote, newest first; absent in tests that do not need it. */

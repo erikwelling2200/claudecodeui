@@ -1681,7 +1681,15 @@ export function findApplicationRoot(startDirectory: string): string {
  */
 export const AGENT_SESSION_ID_ENV = 'CLOUDCLI_SESSION_ID';
 
-// Entries the CLI's hooks need to call the app back (its API URL and token), set once at startup by Chat Tools.
+/** Where agents write `.audit` files. Outside every project, so a chat can save one whichever worktree it moves to. */
+export function getAuditDirectory(): string {
+  return path.join(os.homedir(), '.cloudcli', 'audits');
+}
+
+/** Names the audit directory to an agent, which also tells it that this app can show `.audit` files. */
+export const AGENT_AUDIT_DIR_ENV = 'CLOUDCLI_AUDIT_DIR';
+
+// Entries the CLI's hooks need to call the app back (its API URL and token) and the audit directory, set once at startup by Chat Tools.
 let agentSessionEnvExtras: Record<string, string> = {};
 
 export function setAgentSessionEnvExtras(entries: Record<string, string>): void {

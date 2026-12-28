@@ -23,7 +23,7 @@ import type {
   FileTreeProjectGateway,
   FileTreeWorkspaceGateway,
 } from '@/shared/types.js';
-import { WORKSPACES_ROOT, resolveReadOnlyRootPath, validateWorkspacePath } from '@/shared/utils.js';
+import { WORKSPACES_ROOT, getAuditDirectory, resolvePathUnderRoots, resolveReadOnlyRootPath, validateWorkspacePath } from '@/shared/utils.js';
 
 const MAXIMUM_UPLOAD_SIZE_MEGABYTES = 200;
 const MAXIMUM_UPLOAD_SIZE_BYTES = MAXIMUM_UPLOAD_SIZE_MEGABYTES * 1024 * 1024;
@@ -122,8 +122,10 @@ const fileTreeServices = createFileTreeService({
   sessionFolders: {
     mapFolders: (folders, sessionId) => mapFoldersToSessionWorktrees(folders, sessionWorktreesDb.listBySession(sessionId)),
   },
-  skillFiles: {
-    resolveEditablePath: (targetPath) => providerSkillsService.resolveManagedSkillPath(targetPath),
+  editableFiles: {
+    resolveEditablePath: async (targetPath) => (
+      await providerSkillsService.resolveManagedSkillPath(targetPath) ?? resolvePathUnderRoots(targetPath, [getAuditDirectory()])
+    ),
   },
   sessionToolFiles: {
     listFilePaths: (sessionId) => sessionsService.listToolFilePaths(sessionId),
