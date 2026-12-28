@@ -1,4 +1,7 @@
 {
+  "pinned": {
+    "error": "Could not load or save session pins. Please try again."
+  },
   "projects": {
     "title": "Projects",
     "newProject": "New Project",

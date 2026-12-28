@@ -180,8 +180,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     -- Until when the chat's prompt cache is kept warm by pings, NULL while that
     -- is off. Every turn of the chat moves it forward.
     cache_keepalive_until TEXT,
-    -- 1 for a chat the user starred; it sorts above the rest of its project.
-    isStarred INTEGER NOT NULL DEFAULT 0,
     isArchived BOOLEAN DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -406,6 +404,17 @@ CREATE TABLE IF NOT EXISTS claude_api_usage (
     web_search_requests INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
+`;
+
+/** Database initialization and migrations create the per-user session bookmarks. */
+export const SESSION_PINS_TABLE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS session_pins (
+    pin_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    UNIQUE(user_id, session_id)
+);
+CREATE INDEX IF NOT EXISTS idx_session_pins_user_order ON session_pins(user_id, pin_id DESC);
 `;
 
 export const INIT_SCHEMA_SQL = `

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
-import { projectsDb, sessionsDb } from '@/modules/database/index.js';
+import { projectsDb, sessionPinsDb, sessionsDb } from '@/modules/database/index.js';
 import { broadcastSessionUpserted, chatRunRegistry } from '@/modules/websocket/index.js';
 import { providerRegistry } from '@/modules/providers/provider.registry.js';
 import { killClaudeCliProcesses, listBusyClaudeCliSessions } from '@/modules/providers/services/claude-cli-liveness.service.js';
@@ -74,6 +74,19 @@ type RecentSessionListItem = Pick<
   ArchivedSessionListItem,
   'sessionId' | 'provider' | 'projectId' | 'projectDisplayName' | 'sessionTitle' | 'lastActivity'
 >;
+
+/** A pinned thread's parent chat, so Projects can fold the thread under it when the parent is not on a loaded page. */
+type PinnedThreadParent = Pick<RecentSessionListItem, 'sessionId' | 'provider' | 'sessionTitle' | 'lastActivity'>;
+
+type PinnedSessionListItem = RecentSessionListItem & {
+  parentSessionId: string | null;
+  threadParent: PinnedThreadParent | null;
+};
+
+// SQLite's CURRENT_TIMESTAMP is UTC without a zone; the client parses ISO times.
+const toIsoTimestamp = (timestamp: string | null): string | null => (
+  timestamp && /^\d{4}-\d{2}-\d{2} \d{2}:/.test(timestamp) ? `${timestamp.replace(' ', 'T')}Z` : timestamp
+);
 
 type RecentSessionsPage = {
   conversations: RecentSessionListItem[];
@@ -322,6 +335,43 @@ export const sessionsService = {
       total: page.total,
       hasMore: offset + conversations.length < page.total,
     };
+  },
+
+  /** The sidebar's Projects and Conversations views use the same per-user pin list. */
+  listPinnedSessions(userId: number): PinnedSessionListItem[] {
+    return sessionPinsDb.list(userId).map((session) => ({
+      sessionId: session.session_id,
+      provider: session.provider,
+      projectId: session.project_id,
+      projectDisplayName: resolveProjectDisplayName(session.project_path, session.custom_project_name),
+      sessionTitle: session.custom_name?.trim() || session.session_id,
+      lastActivity: toIsoTimestamp(session.last_activity),
+      parentSessionId: session.parent_session_id,
+      threadParent: session.parent_session_id && session.parent_provider ? {
+        sessionId: session.parent_session_id,
+        provider: session.parent_provider,
+        sessionTitle: session.parent_custom_name?.trim() || session.parent_session_id,
+        lastActivity: toIsoTimestamp(session.parent_last_activity),
+      } : null,
+    }));
+  },
+
+  /** Pinning is idempotent and never changes session activity or project starring. */
+  setSessionPinned(userId: number, sessionId: string, isPinned: boolean): PinnedSessionListItem[] {
+    if (isPinned) {
+      const session = sessionsDb.getSessionById(sessionId);
+      if (!session) {
+        throw new AppError('Session was not found.', { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+      }
+      const project = session.project_path ? projectsDb.getProjectPath(session.project_path) : null;
+      if (session.isArchived || project?.isArchived) {
+        throw new AppError('Restore the archived session or project before pinning.', {
+          code: 'SESSION_ARCHIVED', statusCode: 409,
+        });
+      }
+    }
+    sessionPinsDb.setPinned(userId, sessionId, isPinned);
+    return this.listPinnedSessions(userId);
   },
 
   /**
@@ -941,18 +991,5 @@ export const sessionsService = {
 
     sessionsDb.updateSessionCustomName(sessionId, summary);
     return { sessionId, summary };
-  },
-
-  /** Stars or unstars one chat. Leaves `updated_at` alone, so starring is not activity. */
-  setSessionStarred(sessionId: string, isStarred: boolean): { sessionId: string; isStarred: boolean } {
-    if (!sessionsDb.getSessionById(sessionId)) {
-      throw new AppError(`Session "${sessionId}" was not found.`, {
-        code: 'SESSION_NOT_FOUND',
-        statusCode: 404,
-      });
-    }
-
-    sessionsDb.setSessionIsStarred(sessionId, isStarred);
-    return { sessionId, isStarred };
   },
 };

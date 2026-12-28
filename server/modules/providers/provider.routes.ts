@@ -28,6 +28,14 @@ import { AppError, asyncHandler, createApiSuccessResponse } from '@/shared/utils
 
 const router = express.Router();
 
+function readPinUserId(req: Request): number {
+  const userId = Number((req as Request & { user?: { id?: unknown } }).user?.id);
+  if (!Number.isSafeInteger(userId) || userId <= 0) {
+    throw new AppError('Authentication is required.', { code: 'UNAUTHORIZED', statusCode: 401 });
+  }
+  return userId;
+}
+
 const readPathParam = (value: unknown, name: string): string => {
   if (typeof value === 'string') {
     return value;
@@ -364,17 +372,6 @@ const parseSessionForkPayload = (
     ...(beforeAnchorId ? { beforeAnchorId } : {}),
     ...(title ? { title } : {}),
   };
-};
-
-const parseSessionStarred = (payload: unknown): boolean => {
-  const isStarred = payload && typeof payload === 'object' ? (payload as Record<string, unknown>).isStarred : undefined;
-  if (typeof isStarred !== 'boolean') {
-    throw new AppError('isStarred must be a boolean.', {
-      code: 'INVALID_SESSION_STAR',
-      statusCode: 400,
-    });
-  }
-  return isStarred;
 };
 
 const parseSessionRenameSummary = (payload: unknown): string => {
@@ -1089,6 +1086,27 @@ router.get(
 );
 
 router.get(
+  '/sessions/pinned',
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json(createApiSuccessResponse({ sessions: sessionsService.listPinnedSessions(readPinUserId(req)) }));
+  }),
+);
+
+router.put(
+  '/sessions/:sessionId/pin',
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = readPinUserId(req);
+    const sessionId = parseSessionId(req.params.sessionId);
+    const isPinned: unknown = req.body?.isPinned;
+    if (typeof isPinned !== 'boolean') {
+      throw new AppError('isPinned must be a boolean.', { code: 'INVALID_SESSION_PIN', statusCode: 400 });
+    }
+    const sessions = sessionsService.setSessionPinned(userId, sessionId, isPinned);
+    res.json(createApiSuccessResponse({ sessions }));
+  }),
+);
+
+router.get(
   '/sessions/:sessionId/provider-id',
   asyncHandler(async (req: Request, res: Response) => {
     const sessionId = parseSessionId(req.params.sessionId);
@@ -1170,15 +1188,6 @@ router.put(
     const sessionId = parseSessionId(req.params.sessionId);
     const summary = parseSessionRenameSummary(req.body);
     const result = sessionsService.renameSessionById(sessionId, summary);
-    res.json(createApiSuccessResponse(result));
-  }),
-);
-
-router.put(
-  '/sessions/:sessionId/star',
-  asyncHandler(async (req: Request, res: Response) => {
-    const sessionId = parseSessionId(req.params.sessionId);
-    const result = sessionsService.setSessionStarred(sessionId, parseSessionStarred(req.body));
     res.json(createApiSuccessResponse(result));
   }),
 );

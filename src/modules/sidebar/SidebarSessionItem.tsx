@@ -10,6 +10,7 @@ import { PROVIDER_LABELS, createSessionViewModel } from '@/modules/sidebar/utils
 import { useCompactSidebar } from '@/modules/sidebar/hooks/useCompactSidebar';
 import { useProviderSessionIdCopy } from '@/modules/sidebar/hooks/useProviderSessionIdCopy';
 import SessionOptions from '@/modules/sidebar/SessionOptions';
+import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
 import { useCacheKeepaliveEnabled } from '@/modules/chat';
 
 type SidebarSessionItemProps = {
@@ -36,7 +37,6 @@ type SidebarSessionItemProps = {
   /** Branches this session into an independent one; absent when its provider cannot. */
   onForkSession?: (session: SessionWithProvider) => void;
   onMarkSessionUnread?: (sessionId: string) => void;
-  onSetSessionStarred?: (sessionId: string, isStarred: boolean) => void;
   /** Archives the session at once, stopping every CLI process attached to it. Bound to a middle-click on the row. */
   onArchiveSessionNow: (sessionId: string) => void;
   /** This project's list is in bulk-selection mode: the row acts as a checkbox and hides its options. */
@@ -98,7 +98,6 @@ function SidebarSessionItem({
   onDeleteSession,
   onForkSession,
   onMarkSessionUnread,
-  onSetSessionStarred,
   onArchiveSessionNow,
   isSelecting,
   isChecked,
@@ -110,6 +109,7 @@ function SidebarSessionItem({
   t,
 }: SidebarSessionItemProps) {
   const isCompact = useCompactSidebar();
+  const pins = useSessionPins();
   const sessionView = createSessionViewModel(session, currentTime, t);
   const isSelected = selectedSession?.id === session.id;
   const compactSessionAge = formatCompactAge(sessionView.sessionTime, currentTime);
@@ -127,8 +127,8 @@ function SidebarSessionItem({
       ? t('tooltips.backgroundWorkIndicator', { defaultValue: 'Background work running' })
       : t('tooltips.unreadOutputIndicator', { defaultValue: 'New output since you last opened it' });
   const providerLabel = PROVIDER_LABELS[session.__provider];
-  const isStarred = Boolean(session.isStarred);
-  const toggleStar = onSetSessionStarred ? () => onSetSessionStarred(session.id, !isStarred) : undefined;
+  const isStarred = pins?.pinnedIds.has(session.id) ?? false;
+  const toggleStar = pins?.ready && pins.pendingSessionId === null ? () => void pins.setPinned(session.id, !isStarred) : undefined;
   const starLabel = isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites');
   const starMarker = isStarred && (
     <Star aria-label={t('projects.starred')} className="h-3 w-3 flex-shrink-0 fill-current text-yellow-600 dark:text-yellow-400" />
@@ -605,8 +605,6 @@ function SidebarSessionItem({
             onDeleteSession={onDeleteSession}
             onFork={onForkSession ? () => onForkSession(session) : undefined}
             onMarkUnread={onMarkSessionUnread ? () => onMarkSessionUnread(session.id) : undefined}
-            isStarred={isStarred}
-            onToggleStar={toggleStar}
             t={t}
           />
         )}

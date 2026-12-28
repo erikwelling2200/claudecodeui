@@ -110,8 +110,6 @@ export type ProjectSession = {
   // The chat this session is a thread of, or null for an ordinary chat. Threads
   // are one level deep; the sidebar folds a thread under its loaded parent.
   parentSessionId?: string | null;
-  // Starred chats sort above the rest of their project.
-  isStarred?: boolean;
   // The chat's prompt cache is kept warm, as of the last list fetch or upsert.
   cacheKeepalive?: boolean;
   // Tags the session with the owning project's DB `projectId` so UI handlers
@@ -1840,13 +1838,13 @@ export type SessionRowActions = {
   onForkSession?: (session: SessionWithProvider) => void;
   /** Shows the session's unread dot until it is opened again. */
   onMarkSessionUnread?: (sessionId: string) => void;
-  /** Stars or unstars a chat; a starred chat sorts above the rest of its project. */
-  onSetSessionStarred?: (sessionId: string, isStarred: boolean) => void;
   /** Archives a session at once, stopping every CLI process attached to it. Rows bind it to a middle-click. */
   onArchiveSessionNow: (sessionId: string) => void;
 };
 
 export type SidebarProjectListProps = SessionRowActions & {
+  /** Running supplies its complete eligible slice; only Projects augments it with off-page pins. */
+  includeOffPagePins?: boolean;
   projects: Project[];
   filteredProjects: Project[];
   selectedProject: Project | null;
@@ -1937,6 +1935,15 @@ export type RecentConversationListItem = Pick<
   ArchivedSessionListItem,
   'sessionId' | 'provider' | 'projectId' | 'projectDisplayName' | 'sessionTitle' | 'lastActivity'
 >;
+
+/**
+ * A pinned session. `threadParent` is the chat a pinned thread belongs to, while that chat is active in the same
+ * project, so Projects can fold a pin from beyond the loaded page under its parent.
+ */
+export type PinnedConversationListItem = RecentConversationListItem & {
+  parentSessionId: string | null;
+  threadParent: Pick<RecentConversationListItem, 'sessionId' | 'provider' | 'sessionTitle' | 'lastActivity'> | null;
+};
 
 /**
  * The rename the sidebar currently has open, if any.

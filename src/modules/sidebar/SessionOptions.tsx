@@ -8,6 +8,7 @@ import { cn } from '@/shared/utils';
 import type { LLMProvider } from '@/shared/types';
 import { useSessionForkingProviders } from '@/shared/hooks/useProviderCapabilities';
 import { useProviderSessionIdCopy } from '@/modules/sidebar/hooks/useProviderSessionIdCopy';
+import { useSessionPins } from '@/modules/sidebar/hooks/useSessionPins';
 import { PROVIDER_LABELS } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 
 type RestartState = 'idle' | 'restarting' | 'restarted' | 'error';
@@ -33,9 +34,6 @@ type SessionOptionsProps = {
   /** Bound by the caller, which owns the session object the fork needs. */
   onFork?: () => void;
   onMarkUnread?: () => void;
-  isStarred?: boolean;
-  /** Withheld where the row cannot tell whether the chat is starred. */
-  onToggleStar?: () => void;
   /** Withheld where the row has nowhere to send a delete. */
   canDelete?: boolean;
   className?: string;
@@ -68,8 +66,6 @@ export default function SessionOptions({
   onDeleteSession,
   onFork,
   onMarkUnread,
-  isStarred = false,
-  onToggleStar,
   canDelete = true,
   className,
   t,
@@ -82,6 +78,9 @@ export default function SessionOptions({
   // Read from the backend capability matrix rather than branching on the
   // provider id here; the request is cached module-side, so every row shares one.
   const forkableProviders = useSessionForkingProviders();
+  // The star is a session pin; rows rendered outside the sidebar's pin provider offer none.
+  const pins = useSessionPins();
+  const isStarred = pins?.pinnedIds.has(sessionId) ?? false;
   const canFork = Boolean(onFork) && forkableProviders.has(provider) && !isProcessing;
 
   const [rowElement, setRowElement] = useState<HTMLElement | null>(null);
@@ -202,11 +201,12 @@ export default function SessionOptions({
               icon: Edit2,
               onSelect: () => onStartEditingSession(projectId, sessionId, sessionName),
             }] : []),
-            ...(onToggleStar ? [{
+            ...(pins ? [{
               key: 'star',
               label: isStarred ? t('tooltips.removeFromFavorites') : t('tooltips.addToFavorites'),
               icon: Star,
-              onSelect: onToggleStar,
+              disabled: !pins.ready || pins.pendingSessionId !== null,
+              onSelect: () => void pins.setPinned(sessionId, !isStarred),
             }] : []),
             ...(onMarkUnread ? [{
               key: 'mark-unread',

@@ -12,6 +12,7 @@ import type { LLMProvider, LoadingProgress, MCPServerStatus, Project, ProjectSes
 import SidebarCollapsed from '@/modules/sidebar/SidebarCollapsed';
 import SidebarContent from '@/modules/sidebar/SidebarContent';
 import SidebarModals from '@/modules/sidebar/SidebarModals';
+import { SessionPinsProvider } from '@/modules/sidebar/SessionPinsProvider';
 
 type SidebarProps = {
   projects: Project[];
@@ -24,7 +25,6 @@ type SidebarProps = {
   onNewSession: (project: Project) => void;
   onSessionDelete?: (sessionId: string) => void;
   onMarkSessionUnread?: (sessionId: string) => void;
-  onSetSessionStarred?: (sessionId: string, isStarred: boolean) => void;
   onLoadMoreSessions?: (projectId: string) => Promise<void> | void;
   // `projectId` is the DB identifier; the sidebar hands it back to the parent
   // when the delete flow completes.
@@ -56,7 +56,6 @@ function Sidebar({
   onNewSession,
   onSessionDelete,
   onMarkSessionUnread,
-  onSetSessionStarred,
   onLoadMoreSessions,
   onProjectDelete,
   isLoading,
@@ -244,7 +243,6 @@ function Sidebar({
     onDeleteSession: showDeleteSessionConfirmation,
     onForkSession: forkSession,
     onMarkSessionUnread,
-    onSetSessionStarred,
     onArchiveSessionNow: archiveSessionNow,
     onLoadMoreSessions: loadMoreSessionsForProject,
     onNewSession,
@@ -262,7 +260,7 @@ function Sidebar({
   };
 
   return (
-    <>
+    <SessionPinsProvider projects={projects}>
         <SidebarModals
           projects={projects}
         showSettings={showSettings}
@@ -370,7 +368,7 @@ function Sidebar({
         </>
       )}
 
-    </>
+    </SessionPinsProvider>
   );
 }
 
