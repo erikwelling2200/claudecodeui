@@ -1,4 +1,4 @@
-// Review comments anchored to passages of a document. Used by the chat's plan card; written to work on any rendered text.
+// Review comments anchored to passages of a document. Used by the chat's plan card and the code editor's audit view; written to work on any rendered text.
 export { CommentThreadList } from '@/modules/comments/CommentThreadList';
 export { SelectionCommentButton } from '@/modules/comments/SelectionCommentButton';
 export { useCommentHighlights } from '@/modules/comments/hooks/useCommentHighlights';

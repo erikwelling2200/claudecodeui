@@ -269,6 +269,43 @@ export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChang
     }
   }, [content, filePath, fileProjectId, previewKind, fileName]);
 
+  const updateQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * Changes the file as it is on disk now and writes it back at once, for views whose controls save themselves while
+   * an agent edits the same file. Calls run one after another. With unsaved text edits it changes only the buffer.
+   * Resolves with the resulting text.
+   */
+  const updateContent = useCallback((transform: (text: string) => string): Promise<string> => {
+    const update = async () => {
+      if (normalizeLineEndings(contentRef.current) !== normalizeLineEndings(savedContentRef.current)) {
+        const buffer = transform(contentRef.current);
+        contentRef.current = buffer;
+        setContent(buffer);
+        return buffer;
+      }
+      if (!fileProjectId) throw new Error('Missing project identifier');
+      const updateGeneration = loadGenerationRef.current;
+      savingRef.current = true;
+      try {
+        const disk = await readApiJson<{ content: string }>(await api.readFile(fileProjectId, filePath, fileSessionId));
+        const next = transform(disk.content);
+        if (next !== disk.content) await readApiJson(await api.saveFile(fileProjectId, filePath, next, fileSessionId));
+        if (loadGenerationRef.current === updateGeneration) {
+          contentRef.current = next;
+          savedContentRef.current = next;
+          setContent(next);
+          setSavedContent(next);
+        }
+        return next;
+      } finally {
+        savingRef.current = false;
+      }
+    };
+    const result = updateQueueRef.current.then(update);
+    updateQueueRef.current = result.catch(() => undefined);
+    return result;
+  }, [filePath, fileProjectId, fileSessionId]);
+
   const handleDownload = useCallback(() => {
     const blob = new Blob([content], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -305,6 +342,7 @@ export const useCodeEditorDocument = ({ file, projectPath, watchForExternalChang
   return {
     content,
     setContent,
+    updateContent,
     loading,
     saving,
     saveError,

@@ -763,6 +763,8 @@ export const api = {
   chatTools: {
     settings: () => get('/api/chat-tools/settings'),
     saveSettings: (settings: unknown) => put('/api/chat-tools/settings', settings),
+    // Joins the chat's queue: sent at once when the chat is idle, otherwise when its running work is done.
+    sendMessage: (sessionId: string, content: string) => post('/api/chat-tools/messages', { sessionId, content }),
   },
 
   browserUse: {
