@@ -74,6 +74,33 @@ export function findSubagentRow(messages: ChatMessage[], target: SubagentTarget)
 }
 
 /**
+ * The id of the agent whose own transcript the viewer reads: a background agent, or one whose launch row is not loaded.
+ * A foreground agent's steps are complete once its call returns, so its row is enough and this is null.
+ */
+export function readTranscriptAgentId(loadedRow: ChatMessage | null, target: SubagentTarget | null): string | null {
+  if (!loadedRow) {
+    return target?.taskId ?? null;
+  }
+  return isAsyncAgentLaunch(loadedRow) ? readBackgroundTaskId(loadedRow) ?? null : null;
+}
+
+/**
+ * A loaded launch row with the steps from the agent's own transcript. The chat
+ * refreshes only its newest page, so the steps on an older row stay as they were
+ * when that page was read, and a resumed agent's steps never reach it.
+ */
+export function withTranscriptSteps(loadedRow: ChatMessage, transcriptRow: ChatMessage | null): ChatMessage {
+  if (!transcriptRow?.subagent) {
+    return loadedRow;
+  }
+  return {
+    ...loadedRow,
+    subagentActivity: transcriptRow.subagentActivity,
+    subagent: { ...transcriptRow.subagent, ...loadedRow.subagent, activityCount: transcriptRow.subagent.activityCount },
+  };
+}
+
+/**
  * The status of the agent's latest run. A resumed agent runs on the newest
  * SendMessage call addressed to it, so its launch row only knows how the first
  * run ended. A task the session reports as running settles it.

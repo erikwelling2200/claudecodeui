@@ -18,15 +18,15 @@ type SubagentTranscriptPayload = {
 const POLL_MS = 3_000;
 
 /**
- * The launch row of an agent whose real one is on a page the chat has not
- * loaded, built from the agent's own transcript. Reading that file instead of
- * loading the chat's history leaves the chat's window and scroll position alone.
- * Re-read while the agent runs, since its steps do not reach the chat's rows.
+ * An agent's launch row, built from the agent's own transcript. It stands in
+ * for a row on a page the chat has not loaded, and gives a loaded background
+ * launch its current steps (`withTranscriptSteps`). Reading that file leaves the
+ * chat's window and scroll position alone. Re-read while the agent runs.
  *
  * `agentId` null means there is nothing to read. `row` is null until the first
  * read lands; `error` says why there is none.
  */
-export function useUnloadedSubagentRow(sessionId: string | null, agentId: string | null, isRunning: boolean): { row: ChatMessage | null; error: string | null } {
+export function useSubagentTranscriptRow(sessionId: string | null, agentId: string | null, isRunning: boolean): { row: ChatMessage | null; error: string | null } {
   // The last read and the agent it was for, so another agent never shows it. A failed re-read keeps the steps already shown.
   const [loaded, setLoaded] = useState<{ key: string; transcript?: SubagentTranscriptPayload; error?: string } | null>(null);
   const key = sessionId && agentId ? `${sessionId}/${agentId}` : null;

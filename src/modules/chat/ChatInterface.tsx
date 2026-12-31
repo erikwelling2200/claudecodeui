@@ -44,8 +44,8 @@ import ChatFindBar from '@/modules/chat/transcript/ChatFindBar';
 import CommandResultModal from '@/modules/chat/modals/CommandResultModal';
 import SubagentTranscriptModal from '@/modules/chat/modals/SubagentTranscriptModal';
 import { SubagentViewerContext } from '@/modules/chat/context/SubagentViewerContext';
-import { useUnloadedSubagentRow } from '@/modules/chat/hooks/useUnloadedSubagentRow';
-import { findSubagentRow, readAgentTaskStatus, readLatestSubagentStatus, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
+import { useSubagentTranscriptRow } from '@/modules/chat/hooks/useSubagentTranscriptRow';
+import { findSubagentRow, readAgentTaskStatus, readLatestSubagentStatus, readTranscriptAgentId, withTranscriptSteps, type SubagentTarget } from '@/modules/chat/utils/subagentTranscript';
 
 type ChatInterfaceProps = {
   isActive: boolean;
@@ -524,13 +524,15 @@ function ChatInterface({
   const openSubagentTarget = openedSubagent?.sessionId === subagentSessionId ? openedSubagent.target : null;
   const runningTaskIds = useMemo(() => new Set((sessionActivity?.tasks ?? []).map((task) => task.taskId)), [sessionActivity?.tasks]);
   const loadedSubagentRow = openSubagentTarget ? findSubagentRow(chatMessages, openSubagentTarget) : null;
-  const unloadedAgentId = loadedSubagentRow ? null : openSubagentTarget?.taskId ?? null;
-  const isUnloadedAgentRunning = unloadedAgentId !== null && readAgentTaskStatus(unloadedAgentId, chatMessages, runningTaskIds) === 'running';
-  const unloadedSubagent = useUnloadedSubagentRow(subagentSessionId, unloadedAgentId, isUnloadedAgentRunning);
-  const openSubagentRow = loadedSubagentRow ?? unloadedSubagent.row;
+  const transcriptAgentId = readTranscriptAgentId(loadedSubagentRow, openSubagentTarget);
+  const isTranscriptAgentRunning = transcriptAgentId !== null && (loadedSubagentRow
+    ? readLatestSubagentStatus(loadedSubagentRow, chatMessages, runningTaskIds)
+    : readAgentTaskStatus(transcriptAgentId, chatMessages, runningTaskIds)) === 'running';
+  const subagentTranscript = useSubagentTranscriptRow(subagentSessionId, transcriptAgentId, isTranscriptAgentRunning);
+  const openSubagentRow = loadedSubagentRow ? withTranscriptSteps(loadedSubagentRow, subagentTranscript.row) : subagentTranscript.row;
   const subagentView = openSubagentRow
     ? { row: openSubagentRow, status: readLatestSubagentStatus(openSubagentRow, chatMessages, runningTaskIds) }
-    : unloadedAgentId ? { row: null, error: unloadedSubagent.error } : null;
+    : transcriptAgentId ? { row: null, error: subagentTranscript.error } : null;
 
   const hasActivityIndicator = Boolean(sessionActivity && pendingPermissionRequests.length === 0);
   const singleFolderProviders = useSingleFolderProviders();
