@@ -46,3 +46,15 @@ test('a rewritten file is read whole again, whether it shrank or grew', async ()
     assert.deepEqual(await cache.readLines(filePath), ['{"y":1}', '{"z":2}']);
   });
 });
+
+test('lines and characters that span read blocks come back whole', async () => {
+  await withTempFile(async (filePath) => {
+    for (const blockBytes of [1, 2, 3, 7, 16]) {
+      const cache = createJsonlLineCache(undefined, blockBytes);
+      await writeFile(filePath, '{"a":"éé€"}\r\n{"b":"a line longer than a block"}\n{"c":');
+      assert.deepEqual(await cache.readLines(filePath), ['{"a":"éé€"}', '{"b":"a line longer than a block"}', '{"c":']);
+      await appendFile(filePath, '3}\n');
+      assert.deepEqual(await cache.readLines(filePath), ['{"a":"éé€"}', '{"b":"a line longer than a block"}', '{"c":3}']);
+    }
+  });
+});
